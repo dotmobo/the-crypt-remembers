@@ -867,8 +867,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
         return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
     end, 0.36)
     sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
-    panelFont = love.graphics.newFont(16)
-    fontMain = love.graphics.newFont(18)
+    panelFont = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 8)
+    fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
     love.graphics.setFont(fontMain)
     metaLoad()
     -- borderless fullscreen : fenêtre = écran ; le draw zoome le canvas en entier et centre (pixel art net)
@@ -1072,8 +1072,8 @@ local function drawRoom()
         love.graphics.rectangle("fill", ix, 36, 8, 8)
         ix = ix + 12
     end
-    love.graphics.print(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
-        math.floor(time / 60), math.floor(time % 60)), 140, 8)
+    love.graphics.printf(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
+        math.floor(time / 60), math.floor(time % 60)), 0, 8, W - 12, "right")
     love.graphics.setColor(0.85, 0.75, 0.95)
     love.graphics.print("Souls " .. meta.souls, 12, 12)
     drawOrb(44, 316, 30, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
@@ -1093,11 +1093,11 @@ local function drawRoom()
         love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf(("Dash %s | Nova %s"):format(
             player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
-            player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 88, H - 46, 464, "center")
+            player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 8, H - 46, 624, "center")
     end
     if time < 8 and not invOpen then
-        love.graphics.printf("ZQSD/WASD: move", 88, H - 90, 464, "center")
-        love.graphics.printf("SPACE: dash | E: nova | I: items", 88, H - 68, 464, "center")
+        love.graphics.printf("ZQSD/WASD: move", 8, H - 90, 624, "center")
+        love.graphics.printf("SPACE: dash | E: nova | I: items", 8, H - 68, 624, "center")
     end
 
     if levelup then

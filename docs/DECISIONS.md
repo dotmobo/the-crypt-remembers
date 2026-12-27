@@ -45,6 +45,7 @@ Répond au §17 du GDD. Statut : **[VALIDÉ]** = decision humaine actée ; **[PR
 - **Leaderboard : [PROPOSÉ]** — reporté en phase 7, hors périmètre de développement courant.
 - **Architecture : voir `ARCHITECTURE.md`.**
 - **Stats : [VALIDÉ]** — phase 4b : `recalcStats()` est le seul écrivain des stats du joueur (base + niveau + améliorations + objets + synergies) ; le heal suit le delta de maxhp. Plus aucune mutation impérative éparse.
+- **Police HUD : [VALIDÉ]** — choix utilisateur : Press Start 2P embarquée (SIL OFL 1.1, google/fonts), 16 px HUD / 8 px panneau ; licence bundled dans `assets/fonts/OFL-PressStart2P.txt`.
 
 ## Commercial
 
