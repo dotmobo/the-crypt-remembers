@@ -2,7 +2,7 @@
 -- Combat hybride et level-up par choix de 3 inchangés depuis la phase 2.
 -- Génération dans src/gen.lua ; le reste tient dans ce fichier jusqu'à la phase 3d.
 local STEP = 1 / 60
-local W, H = 320, 180      -- canvas (pixel art), une salle tient l'écran
+local W, H = 640, 360      -- canvas (pixel art), une salle tient l'écran ; monde logique 320x180 rendu x2
 local MAXFLOOR = 3
 local gen = require("src.gen")
 local di = require("data.items")
@@ -11,7 +11,7 @@ local EDATA = require("data.enemies")
 local TAGCOL = { fire = { 0.95, 0.45, 0.2 }, spectral = { 0.55, 0.8, 1 }, armor = { 0.6, 0.6, 0.7 } }
 
 -- minimap: east must be right, south must be down (screen space)
-local function mapPos(rm) return W - 46 + (rm.gx + 3) * 5, 6 + (rm.gy + 3) * 5 end
+local function mapPos(rm) return W - 92 + (rm.gx + 3) * 10, 12 + (rm.gy + 3) * 10 end
 
 local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
@@ -799,8 +799,9 @@ function love.load(args)  -- args: command-line arguments after the game folder
         return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
     end, 0.36)
     sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
-    panelFont = love.graphics.newFont(8)
-    fontMain = love.graphics.getFont()
+    panelFont = love.graphics.newFont(16)
+    fontMain = love.graphics.newFont(18)
+    love.graphics.setFont(fontMain)
     metaLoad()
     canvas = love.graphics.newCanvas(W, H)
     reset()
@@ -848,7 +849,7 @@ function love.mousepressed(x, y, button)
     if button ~= 1 or not levelup or not view then return end
     local my = (y - view.y) / view.scale
     for i = 1, 3 do
-        if my >= 74 + i * 14 - 7 and my <= 74 + i * 14 + 7 then pickUpgrade(i) end
+        if my >= 148 + i * 28 - 14 and my <= 148 + i * 28 + 14 then pickUpgrade(i) end
     end
 end
 
@@ -911,11 +912,12 @@ end
 
 local function drawRoom()
     local r = cur
-    local ox, oy = math.floor((W - r.w) / 2), math.floor((H - r.h) / 2)
+    local ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
     love.graphics.setCanvas(canvas)
     love.graphics.clear(0.04, 0.03, 0.05)
     love.graphics.push()
     love.graphics.translate(ox, oy)
+    love.graphics.scale(2)  -- G1a : monde 320x180 rendu x2 sur canvas 640x360
 
     love.graphics.setColor(0.12, 0.10, 0.14)
     love.graphics.rectangle("fill", 0, 0, r.w, r.h)
@@ -984,52 +986,52 @@ local function drawRoom()
     love.graphics.setColor(1, 1, 1)
 
     -- HUD (screen space)
-    local ix = 6
+    local ix = 12
     for _, id in ipairs(player.itemList) do
         local t = "armor"
         for _, it in ipairs(ITEMS) do if it.id == id then t = it.tags[1] break end end
         love.graphics.setColor(TAGCOL[t][1], TAGCOL[t][2], TAGCOL[t][3])
-        love.graphics.rectangle("fill", ix, 18, 4, 4)
-        ix = ix + 6
+        love.graphics.rectangle("fill", ix, 36, 8, 8)
+        ix = ix + 12
     end
     love.graphics.print(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
-        math.floor(time / 60), math.floor(time % 60)), 70, 4)
+        math.floor(time / 60), math.floor(time % 60)), 140, 8)
     love.graphics.setColor(0.85, 0.75, 0.95)
-    love.graphics.print("Souls " .. meta.souls, 6, 6)
-    drawOrb(22, 158, 15, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
+    love.graphics.print("Souls " .. meta.souls, 12, 12)
+    drawOrb(44, 316, 30, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
     local novaFrac = player.nova and (player.novaCd > 0 and (1 - player.novaCd / player.novaCdMax) or 1) or 0
-    drawOrb(298, 158, 15, novaFrac, 0.2, 0.35, 0.8, not player.nova)
+    drawOrb(596, 316, 30, novaFrac, 0.2, 0.35, 0.8, not player.nova)
     love.graphics.setColor(0.1, 0.1, 0.12)
-    love.graphics.rectangle("fill", 109, 167, 102, 6)
+    love.graphics.rectangle("fill", 218, 334, 204, 12)
     love.graphics.setColor(0.85, 0.7, 0.25)
-    love.graphics.rectangle("fill", 110, 168, 100 * math.max(0, math.min(1, player.xp / player.xpNext)), 4)
+    love.graphics.rectangle("fill", 220, 336, 200 * math.max(0, math.min(1, player.xp / player.xpNext)), 8)
     -- minimap: current room white, visited grey, unknown dark
     for _, rm in ipairs(rooms) do
         love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
         local mx, my = mapPos(rm)
-        love.graphics.rectangle("fill", mx, my, 4, 4)
+        love.graphics.rectangle("fill", mx, my, 8, 8)
     end
     if not invOpen then
         love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf(("Dash %s | Nova %s"):format(
             player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
-            player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 44, H - 22, 232, "center")
+            player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 88, H - 46, 464, "center")
     end
     if time < 8 and not invOpen then
-        love.graphics.printf("ZQSD/WASD: move", 44, H - 42, 232, "center")
-        love.graphics.printf("SPACE: dash | E: nova | I: items", 44, H - 33, 232, "center")
+        love.graphics.printf("ZQSD/WASD: move", 88, H - 90, 464, "center")
+        love.graphics.printf("SPACE: dash | E: nova | I: items", 88, H - 68, 464, "center")
     end
 
     if levelup then
         love.graphics.setColor(0, 0, 0, 0.7)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("LEVEL " .. player.level .. " - CHOOSE", 0, 50, W, "center")
+        love.graphics.printf("LEVEL " .. player.level .. " - CHOOSE", 0, 100, W, "center")
         for i, o in ipairs(levelup.opts) do
-            love.graphics.printf(("%d) %s"):format(i, o.label), 40, 74 + i * 14, W - 80, "center")
+            love.graphics.printf(("%d) %s"):format(i, o.label), 80, 148 + i * 28, W - 160, "center")
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("1-3 or click", 0, 132, W, "center")
+        love.graphics.printf("1-3 or click", 0, 264, W, "center")
     end
 
     if invOpen then
@@ -1037,10 +1039,10 @@ local function drawRoom()
         love.graphics.setColor(0, 0, 0, 0.75)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("ITEMS (" .. #player.itemList .. ")", 0, 14, W, "center")
+        love.graphics.printf("ITEMS (" .. #player.itemList .. ")", 0, 28, W, "center")
         if #player.itemList == 0 then
             love.graphics.setColor(1, 1, 1, 0.5)
-            love.graphics.printf("none yet", 0, 36, W, "center")
+            love.graphics.printf("none yet", 0, 72, W, "center")
         end
         for i = 1, math.min(14, #player.itemList) do
             local col, row = math.floor((i - 1) / 7), (i - 1) % 7
@@ -1048,10 +1050,10 @@ local function drawRoom()
             for _, cand in ipairs(ITEMS) do if cand.id == player.itemList[i] then it = cand break end end
             local name = (player.itemList[i]:gsub("_", " "):gsub("^%l", string.upper))
             love.graphics.setColor(0.85, 0.75, 0.95)
-            love.graphics.print(name .. " (" .. table.concat(it.tags, ", ") .. ")", 20 + col * 150, 34 + row * 10)
+            love.graphics.print(name .. " (" .. table.concat(it.tags, ", ") .. ")", 40 + col * 300, 68 + row * 20)
         end
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("SYNERGIES", 0, 104, W, "center")
+        love.graphics.printf("SYNERGIES", 0, 208, W, "center")
         for si, s in ipairs(SYNERGIES) do
             local ok = true
             for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
@@ -1059,10 +1061,10 @@ local function drawRoom()
             local need = {}
             for tag, n in pairs(s.need) do need[#need + 1] = tag .. " x" .. n end
             table.sort(need)
-            love.graphics.print((ok and "+ " or "- ") .. s.id .. " (" .. table.concat(need, ", ") .. ")", 20, 114 + (si - 1) * 10)
+            love.graphics.print((ok and "+ " or "- ") .. s.id .. " (" .. table.concat(need, ", ") .. ")", 40, 228 + (si - 1) * 20)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("I / tab: close", 0, 168, W, "center")
+        love.graphics.printf("I / tab: close", 0, 336, W, "center")
         love.graphics.setFont(fontMain)
     end
 
@@ -1070,12 +1072,12 @@ local function drawRoom()
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(0.9, 0.9, 0.9)
-        love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 14, W, "center")
-        love.graphics.printf("+" .. runSouls() .. " souls", 0, H / 2 + 2, W, "center")
+        love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 30, W, "center")
+        love.graphics.printf("+" .. runSouls() .. " souls", 0, H / 2 + 10, W, "center")
         love.graphics.printf(("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
             math.floor(time / 60), math.floor(time % 60), player.level, floor, MAXFLOOR),
-            0, H / 2 - 2, W, "center")
-        love.graphics.printf("R: retry", 0, H / 2 + 10, W, "center")
+            0, H / 2 - 6, W, "center")
+        love.graphics.printf("R: retry", 0, H / 2 + 30, W, "center")
     end
     love.graphics.setCanvas()
 
