@@ -18,7 +18,7 @@ local testInput  -- selftest only: fake held direction, so doors can be walked t
 local canvas
 local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx
-local time, dead, pending, levelup, victory, runKills, endHandled
+local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
 local UPGRADES = {
     { id = "dmg",  label = "Damage +1",            apply = function(p) p.dmg = p.dmg + 1 end },
@@ -171,6 +171,7 @@ local function reset()
     }
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     runKills, endHandled = 0, false
+    invOpen = false
     newFloor()
 end
 
@@ -314,7 +315,7 @@ local function bossAI(e, r, dt)
 end
 
 local function step(dt)
-    if dead or levelup or victory then return end
+    if dead or levelup or victory or invOpen then return end
     local r = cur
     time = time + dt
     player.fireCd = player.fireCd - dt
@@ -531,6 +532,16 @@ local function selftest()
     doDash()
     step(STEP)
     assert(enemies[1] and (enemies[1].burn or 0) > 0, "burn not applied")
+    -- inventory panel: toggle pauses and resumes
+    love.keypressed("i")
+    assert(invOpen, "key i did not open the panel")
+    local t0 = time
+    step(STEP)
+    assert(time == t0, "panel does not pause the game")
+    love.keypressed("i")
+    assert(not invOpen, "key i did not close the panel")
+    step(STEP)
+    assert(time > t0, "game did not resume after closing the panel")
     -- treasure chest gives an item
     local tre = nil
     for _, r in ipairs(rooms) do if r.type == "treasure" then tre = r end end
@@ -633,6 +644,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
             check.selftest = true
         elseif a == "--bossshot" then
             check.bossshot = true
+        elseif a == "--invshot" then
+            check.invshot = true
         end
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
@@ -676,6 +689,12 @@ function love.load(args)  -- args: command-line arguments after the game folder
             end
         end
     end
+    if check.invshot then
+        giveItem("ember_fang")
+        giveItem("pyre_heart")
+        giveItem("ghost_chain")
+        invOpen = true
+    end
 end
 
 function love.keypressed(key)
@@ -685,6 +704,11 @@ function love.keypressed(key)
         elseif key == "3" then pickUpgrade(3) end
         return
     end
+    if invOpen then
+        if key == "i" or key == "tab" then invOpen = false end
+        return
+    end
+    if key == "i" or key == "tab" then invOpen = true return end
     if key == "space" then doDash() return end
     if key == "e" then doNova() return end
     if key == "r" and (dead or victory) then reset() end
@@ -861,9 +885,9 @@ local function drawRoom()
     love.graphics.printf(("Dash %s | Nova %s"):format(
         player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
         player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 44, H - 22, 232, "center")
-    if time < 8 then
+    if time < 8 and not invOpen then
         love.graphics.printf("ZQSD/WASD: move", 44, H - 42, 232, "center")
-        love.graphics.printf("SPACE: dash | E: nova", 44, H - 33, 232, "center")
+        love.graphics.printf("SPACE: dash | E: nova | I: items", 44, H - 33, 232, "center")
     end
 
     if levelup then
@@ -876,6 +900,35 @@ local function drawRoom()
         end
         love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf("1-3 or click", 0, 132, W, "center")
+    end
+
+    if invOpen then
+        love.graphics.setColor(0, 0, 0, 0.75)
+        love.graphics.rectangle("fill", 0, 0, W, H)
+        love.graphics.setColor(1, 1, 1)
+        love.graphics.printf("ITEMS", 0, 18, W, "center")
+        if #player.itemList == 0 then
+            love.graphics.setColor(1, 1, 1, 0.5)
+            love.graphics.printf("none yet", 0, 42, W, "center")
+        end
+        for i, id in ipairs(player.itemList) do
+            local col, row = math.floor((i - 1) / 6), (i - 1) % 6
+            local it
+            for _, cand in ipairs(ITEMS) do if cand.id == id then it = cand break end end
+            local name = (id:gsub("_", " "):gsub("^%l", string.upper))
+            love.graphics.setColor(0.85, 0.75, 0.95)
+            love.graphics.print(name .. " (" .. table.concat(it.tags, ", ") .. ")", 34 + col * 150, 40 + row * 11)
+        end
+        love.graphics.setColor(1, 1, 1)
+        love.graphics.printf("SYNERGIES", 0, 110, W, "center")
+        for si, s in ipairs(SYNERGIES) do
+            local ok = true
+            for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
+            if ok then love.graphics.setColor(0.5, 0.9, 0.6) else love.graphics.setColor(0.6, 0.6, 0.6, 0.35) end
+            love.graphics.print((ok and "+ " or "- ") .. s.id, 44, 124 + (si - 1) * 11)
+        end
+        love.graphics.setColor(1, 1, 1, 0.55)
+        love.graphics.printf("I / tab: close", 0, 164, W, "center")
     end
 
     if dead or victory then
