@@ -23,11 +23,14 @@ local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 local UPGRADES = {
     { id = "dmg",  label = "Damage +1",            apply = function(p) p.dmg = p.dmg + 1 end },
     { id = "spd",  label = "Attack speed +15%",    apply = function(p) p.fireRate = p.fireRate * 0.85 end },
-    { id = "hp",   label = "Max HP +15",           apply = function(p) p.maxhp = p.maxhp + 15 p.hp = p.hp + 15 end },
+    { id = "hp",   label = "Max HP +15",           apply = function(p) p.maxhp = p.maxhp + 15 end },
     { id = "move", label = "Move speed +10%",      apply = function(p) p.speed = p.speed * 1.1 end },
     { id = "dash", label = "Dash cooldown -0.25s", apply = function(p) p.dashCdMax = math.max(0.4, p.dashCdMax - 0.25) end },
     { id = "nova", label = "Nova cooldown -1s",    apply = function(p) p.novaCdMax = math.max(1.5, p.novaCdMax - 1) end },
 }
+
+-- stats de base du joueur ; toute autre valeur dérive de recalcStats (phase 4b)
+local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2, novaCdMax = 5 }
 
 local function dist2(a, b)
     local dx, dy = a.x - b.x, a.y - b.y
@@ -106,20 +109,36 @@ local function newFloor()
     player.x, player.y = cur.w / 2, cur.h / 2
 end
 
-local function giveItem(id)
-    for _, it in ipairs(ITEMS) do
-        if it.id == id then
-            player.items[id] = true
-            player.itemList[#player.itemList + 1] = id
-            for _, t in ipairs(it.tags) do player.tags[t] = (player.tags[t] or 0) + 1 end
-            for k, v in pairs(it.mods) do
-                if k == "dashCd" then player.dashCdMax = math.max(0.4, player.dashCdMax + v)
-                else player[k] = player[k] + v end
-            end
-            if it.mods.maxhp then player.hp = math.min(player.maxhp, player.hp + it.mods.maxhp) end
-            break
+-- seul écrivain des stats du joueur : base + niveau + améliorations + objets + synergies.
+-- Le heal suit le delta de maxhp, jamais une mutation isolée.
+local function recalcStats()
+    local hp, oldMax = player.hp or 0, player.maxhp or 0
+    player.speed = BASE.speed
+    player.dmg = BASE.dmg + (player.level - 1)
+    player.maxhp = BASE.maxhp + (player.level - 1) * 10
+    player.fireRate = BASE.fireRate
+    player.dashCdMax = BASE.dashCdMax
+    player.novaCdMax = BASE.novaCdMax
+    player.nova = player.level >= 3
+    for _, id in ipairs(player.upgrades) do
+        for _, u in ipairs(UPGRADES) do
+            if u.id == id then u.apply(player) break end
         end
     end
+    player.tags = {}
+    for _, id in ipairs(player.itemList) do
+        for _, it in ipairs(ITEMS) do
+            if it.id == id then
+                for _, t in ipairs(it.tags) do player.tags[t] = (player.tags[t] or 0) + 1 end
+                for k, v in pairs(it.mods) do
+                    if k == "dashCd" then player.dashCdMax = math.max(0.4, player.dashCdMax + v)
+                    else player[k] = player[k] + v end
+                end
+                break
+            end
+        end
+    end
+    player.burnMult, player.dashIgnite, player.armorMult = 1, false, 1
     for _, s in ipairs(SYNERGIES) do
         local ok = true
         for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
@@ -129,6 +148,13 @@ local function giveItem(id)
             elseif s.id == "ward" then player.armorMult = 0.7 end
         end
     end
+    player.hp = math.min(hp + math.max(0, player.maxhp - oldMax), player.maxhp)
+end
+
+local function giveItem(id)
+    player.items[id] = true
+    player.itemList[#player.itemList + 1] = id
+    recalcStats()
 end
 
 local function randomItem()
@@ -162,13 +188,13 @@ local function reset()
     seed = love.math.random(1, 1000000000)
     floor = 1
     player = {
-        x = 0, y = 0, r = 5, speed = 110, fx = 1, fy = 0,
-        hp = 50, maxhp = 50, dmg = 2, fireRate = 0.5, fireCd = 0, invuln = 0,
+        x = 0, y = 0, r = 5, fx = 1, fy = 0, fireCd = 0, invuln = 0,
         level = 1, xp = 0, xpNext = 5,
-        dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, dashCdMax = 1.2,
-        nova = false, novaCd = 0, novaCdMax = 5, novaFlash = 0,
-        items = {}, itemList = {}, tags = {}, burnMult = 1, dashIgnite = false, armorMult = 1,
+        dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, novaCd = 0, novaFlash = 0,
+        items = {}, itemList = {}, upgrades = {}, tags = {},
     }
+    recalcStats()
+    player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     runKills, endHandled = 0, false
     invOpen = false
@@ -211,7 +237,8 @@ local function openChoice()
 end
 
 local function pickUpgrade(i)
-    levelup.opts[i].apply(player)
+    player.upgrades[#player.upgrades + 1] = levelup.opts[i].id
+    recalcStats()
     pending = pending - 1
     levelup = nil
     if pending > 0 then openChoice() end
@@ -223,12 +250,9 @@ local function gainXp(n)
         player.xp = player.xp - player.xpNext
         player.level = player.level + 1
         player.xpNext = 5 + player.level * 3
-        player.maxhp = player.maxhp + 10
-        player.hp = math.min(player.maxhp, player.hp + 10)
-        player.dmg = player.dmg + 1
         pending = pending + 1
-        if player.level >= 3 then player.nova = true end
     end
+    recalcStats()
     if pending > 0 and not levelup then openChoice() end
 end
 
@@ -447,7 +471,9 @@ local function step(dt)
             for _, u in ipairs(UPGRADES) do
                 if u.id ~= "nova" or player.nova then pool[#pool + 1] = u end
             end
-            pool[love.math.random(#pool)].apply(player)
+            local u = pool[love.math.random(#pool)]
+            player.upgrades[#player.upgrades + 1] = u.id
+            recalcStats()
         end
     end
 

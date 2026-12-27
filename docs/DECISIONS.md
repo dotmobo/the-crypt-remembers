@@ -42,6 +42,7 @@ Répond au §17 du GDD. Statut : **[VALIDÉ]** = decision humaine actée ; **[PR
 - **Sauvegardes : [PROPOSÉ]** — un seul fichier JSON dans le dossier de sauvegarde LÖVE (méta-progression + réglages). L'état d'une run n'est jamais sauvegardé (roguelite).
 - **Leaderboard : [PROPOSÉ]** — reporté en phase 7, hors périmètre de développement courant.
 - **Architecture : voir `ARCHITECTURE.md`.**
+- **Stats : [VALIDÉ]** — phase 4b : `recalcStats()` est le seul écrivain des stats du joueur (base + niveau + améliorations + objets + synergies) ; le heal suit le delta de maxhp. Plus aucune mutation impérative éparse.
 
 ## Commercial
 
