@@ -8,7 +8,6 @@ local gen = require("src.gen")
 local di = require("data.items")
 local ITEMS, SYNERGIES = di.items, di.synergies
 local EDATA = require("data.enemies")
-local TAGCOL = { fire = { 0.95, 0.45, 0.2 }, spectral = { 0.55, 0.8, 1 }, armor = { 0.6, 0.6, 0.7 } }
 
 -- minimap: east must be right, south must be down (screen space)
 local function mapPos(rm) return W - 92 + (rm.gx + 3) * 10, 12 + (rm.gy + 3) * 10 end
@@ -1089,10 +1088,7 @@ local function drawRoom()
     -- HUD (screen space)
     local ix = 12
     for _, id in ipairs(player.itemList) do
-        local t = "armor"
-        for _, it in ipairs(ITEMS) do if it.id == id then t = it.tags[1] break end end
-        love.graphics.setColor(TAGCOL[t][1], TAGCOL[t][2], TAGCOL[t][3])
-        love.graphics.rectangle("fill", ix, 36, 8, 8)
+        love.graphics.draw(sprites["drop_" .. (itemTag[id] or "armor")], ix, 36, 0, 0.5, 0.5)
         ix = ix + 12
     end
     love.graphics.printf(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
