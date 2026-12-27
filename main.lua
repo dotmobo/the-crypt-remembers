@@ -776,7 +776,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "wall" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "floor_c", "wall" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     -- SFX synthétisés au chargement (aucun fichier audio)
@@ -927,7 +927,9 @@ local function drawRoom()
     love.graphics.setColor(1, 1, 1)
     for ty = 0, r.h / 16 - 1 do
         for tx = 0, r.w / 16 - 1 do
-            local fimg = (tx + ty) % 2 == 0 and sprites.floor_a or sprites.floor_b
+            local fimg = sprites.floor_a
+            if (tx * 5 + ty * 3) % 11 == 0 then fimg = sprites.floor_c
+            elseif (tx + ty) % 2 ~= 0 then fimg = sprites.floor_b end
             local fs = 16 / fimg:getWidth()
             love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
         end
