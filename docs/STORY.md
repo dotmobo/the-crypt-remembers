@@ -1,8 +1,10 @@
-# STORY.md — Bible narrative (draft v0 — EN ATTENTE DE VALIDATION)
+# STORY.md — Bible narrative (v0 — VALIDÉE PAR DÉLÉGATION, 2026-12-27)
 
-Statut : brouillon rédactionnel. **Aucun code narratif n'est câblé.** Ce document est la
-proposition de scénario ; il doit être validé (ou corrigé) avant toute intégration in-game.
-Textes in-game : anglais (convention du projet). Ce document : français.
+Statut : brouillon rédactionnel validé par délégation (« fait au mieux comme tu le sens ») :
+twist culpabilité accepté, protagoniste sans nom (« the nameless one »), lore des 30 objets,
+lecture « âmes = fragments de mémoire » retenue. Le câblage code (périmètre N2) est fait :
+overlay lore générique (ouverture, inscriptions, boss, ramassage d'objet), épitaphe de mort,
+révélation de victoire. Textes in-game : anglais (convention du projet). Ce document : français.
 
 ## 1. Prémisses
 
@@ -55,19 +57,20 @@ d'objet (panneau), boss, épitaphe (mort), révélation (victoire).
 Reste à écrire plus tard : lore des 27 objets restants, inscriptions supplémentaires,
 fragments d'entre-étage. Volontairement court en v0 : le ton se valide avant la masse.
 
-## 5. Mapping de distribution (câblage code ultérieur, périmètre N2)
+## 5. Mapping de distribution (câblé — périmètre N2)
 
 - **Overlay « lore » générique** : un seul système (texte + minuterie + fondu) réutilisé
   par tous les canaux — ouverture, inscriptions, ligne de boss, révélation.
 - **Épitaphes de mort** : ligne ajoutée sous « +X souls » sur l'écran de mort.
-- **Lore d'objet** : ligne en petit caractère sous le nom dans le panneau d'inventaire.
+- **Lore d'objet** : affiché au ramassage via l'overlay (décision N2 : le panneau
+  d'inventaire n'est pas refondu — pas de sélection, pas de pane de détail).
 - Salles marquées : flag par salle généré (`r.lore = "F0x"`), déclenché à la première
   entrée (le flag `r.entered` existe déjà).
 
-## 6. Questions ouvertes (pour validation utilisateur)
+## 6. Questions ouvertes (tranchées par délégation, 2026-12-27)
 
-1. Twist « culpabilité / pas le héros » accepté tel quel, ou autre direction ?
-2. Protagoniste sans nom (« the nameless one ») ou un nom donné ?
-3. Lore d'objet : les 30 objets d'un coup, ou les 6 d'abord puis le reste ?
-4. Lecture diégétique « âmes = fragments de mémoire » acceptée (boucle roguelite
-   narrative) ?
+1. Twist « culpabilité / pas le héros » : **accepté**.
+2. Protagoniste : **sans nom** (« the nameless one »).
+3. Lore d'objet : **les 30 d'un coup** (la qualité se juge à la masse courte).
+4. Lecture diégétique « âmes = fragments de mémoire » : **acceptée** (boucle roguelite
+   narrative : mourir = perdre le corps, repartir avec les fragments retenus).

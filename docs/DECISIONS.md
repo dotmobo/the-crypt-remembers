@@ -48,6 +48,7 @@ Répond au §17 du GDD. Statut : **[VALIDÉ]** = decision humaine actée ; **[PR
 - **Police HUD : [VALIDÉ]** — choix utilisateur : Press Start 2P embarquée (SIL OFL 1.1, google/fonts), 16 px HUD / 8 px panneau ; licence bundled dans `assets/fonts/OFL-PressStart2P.txt`.
 - **Menu et pause : [VALIDÉ]** — écran titre au boot (START / HOW TO PLAY / UPGRADES / QUIT, clavier ZQSD-WASD-flèches + souris), overlay pause en jeu via Échap (RESUME / TITLE / QUIT GAME), Échap sur le titre = quitter ; T sur mort/victoire retourne au titre. Remplace la décision précédente « Échap = quitte immédiat ».
 - **Boutique méta : [VALIDÉ]** — les âmes se dépensent en améliorations permanentes : Vitality +5 PV max, Strength +1 dégât, Swiftness −0,1 s cooldown dash ; 3 rangs chacune, coût = base × rang (50/80/60), 1 140 âmes pour tout maximal ; rangs persistés dans `meta.json` (ligne `upg=`, compatible avec les vieux fichiers), appliqués aux stats de base par `recalcStats()`. Accès : titre → UPGRADES.
+- **Narration : [VALIDÉ]** — `docs/STORY.md` v0 par délégation : twist culpabilité (le protagoniste est le handiqué du culte), sans nom, lore des 30 objets, âmes = fragments de mémoire. Distribution : overlay « lore » unique (ouverture de run, inscriptions de salles marquées `r.lore` généré par `gen.lua`, ligne de boss, ramassage d'objet), épitaphe aléatoire ou révélation à la fin de run. Pas de refonte du panneau d'inventaire.
 
 ## Commercial
 

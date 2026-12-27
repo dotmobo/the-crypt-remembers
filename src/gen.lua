@@ -107,6 +107,15 @@ function M.genFloor(floor, seed)
             if byKey[key(r.gx + dd.dx, r.gy + dd.dy)] then r.doors[dd.n] = true end
         end
     end
+    -- lore narratif (STORY.md) : salles marquées — trésorerie, puis premières salles de combat
+    local fights = 0
+    for _, r in ipairs(rooms) do
+        if r.type == "treasure" then r.lore = "F02"
+        elseif r.type == "fight" then
+            fights = fights + 1
+            if fights == 1 then r.lore = "F03" elseif fights == 2 then r.lore = "F04" end
+        end
+    end
     return rooms
 end
 

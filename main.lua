@@ -50,6 +50,25 @@ local mode, pauseOpen, menuSel, shopSel, pauseSel = "title", false, 1, 1, 1
 -- Musique : 0 = ambiance vent (exploration), 1 = morceau de boss ; fondu 0,5 s (GDD 12.2)
 local music, musicF, musicTarget = {}, 0, 0
 local MUSVol = 0.55
+
+-- Fragments narratifs (STORY.md v0) : textes cryptiques via un overlay unique ; anglais en jeu
+local LORE = {
+    F01 = "You woke without a name. The crypt kept yours.",
+    F02 = "Offerings left here were never taken. They were returned.",
+    F03 = "The faithful did not die. They remained.",
+    F04 = "Do not pray. It answers prayers here.",
+    F08 = "THE LAST CONFESSOR - You came back. You always come back.",
+    F10 = "Every soul you carried was a name you had forgotten. One of them was yours.",
+}
+local EPITAPHS = {
+    "The crypt keeps what it is given.",
+    "Another name forgotten.",
+    "The bell does not ring for you.",
+    "Sleep. The descent is patient.",
+}
+local loreText, loreT, loreDur = "", 0, 0
+local function setLore(t, dur) loreText, loreT, loreDur = t, 0, dur end
+local endLine
 local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 
@@ -69,6 +88,8 @@ local function enterRoom(r)
     cur = r
     r.entered = true
     musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
+    if r.type == "boss" and not r.cleared then setLore(LORE.F08, 5) end
+    if r.lore and not r.loreDone then r.loreDone = true setLore(LORE[r.lore], 4.5) end
     enemies, orbs = r.enemies or {}, r.orbs or {}
     particles = {}
     r.enemies, r.orbs = enemies, orbs
@@ -187,6 +208,7 @@ end
 local function giveItem(id)
     player.items[id] = true
     player.itemList[#player.itemList + 1] = id
+    for _, it in ipairs(ITEMS) do if it.id == id and it.lore then setLore(it.lore, 4) break end end
     recalcStats()
 end
 
@@ -237,6 +259,7 @@ local function reset()
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     newFloor()
+    setLore(LORE.F01, 5)
 end
 
 local function startRun()
@@ -443,6 +466,7 @@ local function step(dt)
     end
     if dead or levelup or victory or invOpen or pauseOpen or mode ~= "play" then return end
     if shakeT > 0 then shakeT = math.max(0, shakeT - dt) end
+    if loreT < loreDur then loreT = loreT + dt end
     local r = cur
     time = time + dt
     player.fireCd = player.fireCd - dt
@@ -672,6 +696,7 @@ local function step(dt)
         endHandled = true
         meta.souls = meta.souls + runSouls()
         metaSave()
+        endLine = victory and LORE.F10 or EPITAPHS[love.math.random(#EPITAPHS)]
     end
 end
 
@@ -924,6 +949,15 @@ local function selftest()
     menuSel = 1
     titleActivate()
     assert(mode == "play" and not dead and player.hp == player.maxhp, "title start did not launch a run")
+    -- narratif : chaque objet a son lore ; la salle au trésor déclenche son inscription ;
+    -- la ligne de fin de run (épitaphe ou révélation) est posée au dernier souffle
+    for _, it in ipairs(ITEMS) do assert(it.lore and #it.lore > 20, "item without lore: " .. it.id) end
+    local treasureRoom
+    for _, r in ipairs(rooms) do if r.type == "treasure" then treasureRoom = r end end
+    enterRoom(treasureRoom)
+    assert(loreText == LORE.F02, "treasure inscription not triggered")
+    assert(endLine and #endLine > 0, "end line not set")
+    reset()
     -- audio : boucles de musique présentes ; la cible bascule à 1 en salle boss, 0 après reset
     assert(music.explore:isLooping() and music.boss:isLooping(), "music loops missing")
     local bossRoom
@@ -1465,6 +1499,12 @@ local function drawRoom()
         love.graphics.printf("1-3 or click", 0, 264, W, "center")
     end
 
+    if loreT < loreDur then
+        love.graphics.setColor(0.9, 0.85, 0.95, math.min(1, loreT / 0.6, (loreDur - loreT) / 0.6))
+        love.graphics.printf(loreText, 40, 96, W - 80, "center")
+        love.graphics.setColor(1, 1, 1)
+    end
+
     if invOpen then
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0, 0, 0, 0.75)
@@ -1509,6 +1549,10 @@ local function drawRoom()
             math.floor(time / 60), math.floor(time % 60), player.level, floor, MAXFLOOR),
             0, H / 2 - 6, W, "center")
         love.graphics.printf("R: retry   T: title", 0, H / 2 + 30, W, "center")
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(0.7, 0.65, 0.75)
+        love.graphics.printf(endLine or "", 60, H / 2 + 48, W - 120, "center")
+        love.graphics.setFont(fontMain)
     end
 
     if pauseOpen then
