@@ -59,6 +59,7 @@ local LORE = {
     F04 = "Do not pray. It answers prayers here.",
     F08 = "THE LAST CONFESSOR - You came back. You always come back.",
     F08B = "THE BELL-KEEPER - The bell tolls for those who remain.",
+    F08A = "THE ACOLYTE - I buried you once. I will bury you again.",
     F10 = "Every soul you carried was a name you had forgotten. One of them was yours.",
 }
 local EPITAPHS = {
@@ -90,7 +91,8 @@ local function enterRoom(r)
     r.entered = true
     musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
     if r.type == "boss" and not r.cleared then
-        if floor == MAXFLOOR then setLore(LORE.F08, 5) elseif floor == 2 then setLore(LORE.F08B, 5) end
+        if floor == MAXFLOOR then setLore(LORE.F08, 5) elseif floor == 2 then setLore(LORE.F08B, 5)
+        elseif floor == 1 then setLore(LORE.F08A, 5) end
     end
     if r.lore and not r.loreDone then r.loreDone = true setLore(LORE[r.lore], 4.5) end
     enemies, orbs = r.enemies or {}, r.orbs or {}
@@ -127,8 +129,10 @@ local function enterRoom(r)
             end
         elseif r.type == "boss" then
             local b2 = floor == 2
-            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30, speed = b2 and 26 or 32, dmg = b2 and 12 or 15,
-                           boss = true, boss2 = b2 or nil, maxhp = 50 + floor * 30, mode = "chase", t = 1.5,
+            local b3 = floor == 1
+            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30,
+                           speed = b3 and 24 or (b2 and 26 or 32), dmg = b3 and 10 or (b2 and 12 or 15),
+                           boss = true, boss2 = b2 or nil, boss3 = b3 or nil, maxhp = 50 + floor * 30, mode = "chase", t = 1.5,
                            next = b2 and "peal" or "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
             enemies[2] = mkEnemy(r.w - 20, 20)
             enemies[3] = mkEnemy(20, r.h - 20)
@@ -449,9 +453,38 @@ local function boss2AI(e, dt)
     end
 end
 
+-- boss3 (Acolyte) : « litanie » = spirale tournante ; phase 2 (pv<50%) : double spirale + plus rapide
+local function boss3AI(e, dt)
+    e.phase = e.hp < e.maxhp * 0.5 and 2 or 1
+    if e.phase == 2 and e.speed < 30 then e.speed = 34 end
+    e.t = e.t - dt
+    if e.mode == "chase" then
+        local a = math.atan2(player.y - e.y, player.x - e.x)
+        e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
+        if e.t <= 0 then e.mode, e.t = "telegraph", 0.5 end
+    elseif e.mode == "telegraph" then
+        if e.t <= 0 then e.mode, e.t = "litany", 1.5 end
+    elseif e.mode == "litany" then
+        e.emitT = (e.emitT or 0) - dt
+        if e.emitT <= 0 then
+            e.emitT = 0.09
+            e.spirA = (e.spirA or 0) + 0.42
+            local arms = e.phase == 2 and 2 or 1
+            for i = 0, arms - 1 do
+                local a = e.spirA + i * math.pi
+                ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 80, vy = math.sin(a) * 80, life = 3 }
+            end
+        end
+        if e.t <= 0 then e.mode, e.t = "recover", 0.9 end
+    elseif e.mode == "recover" then
+        if e.t <= 0 then e.mode, e.t = "chase", 2.0 end
+    end
+end
+
 -- boss state machine: chase -> telegraph (flash) -> ring or charge -> recover
 local function bossAI(e, r, dt)
     if e.boss2 then boss2AI(e, dt) return end
+    if e.boss3 then boss3AI(e, dt) return end
     e.phase = e.hp < e.maxhp * 0.33 and 3 or (e.hp < e.maxhp * 0.66 and 2 or 1)
     e.t = e.t - dt
     if e.mode == "chase" then
@@ -743,7 +776,8 @@ end
 local function selftest()
     local function thaw() for _ = 1, 8 do step(STEP) end end -- consomme un hit-stop eventuel
     assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
-    assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320 and sprites.boss2:getWidth() == 320, "sheets ennemis 5 frames")
+    assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320
+        and sprites.boss2:getWidth() == 320 and sprites.boss3:getWidth() == 320, "sheets ennemis 5 frames")
     assert(sprites.orb_xp:getWidth() == 12 and sprites.orb_heal:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
@@ -874,6 +908,20 @@ local function selftest()
         if enemies[1] and enemies[1].mode == "peal" and #ebullets > 0 then seenPeal = true end
     end
     assert(seenPeal, "boss2 peal did not fire")
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #ebullets, 1, -1 do ebullets[i] = nil end
+    player.invuln = 0
+    -- boss3 (Acolyte) : la « litanie » (spirale tournante) crache aussi des projectiles
+    player.invuln = 999
+    enemies[1] = { x = player.x + 80, y = player.y, r = 10, hp = 200, speed = 0, dmg = 0,
+                   boss = true, boss3 = true, maxhp = 200, mode = "chase", t = 0,
+                   next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
+    local seenLit = false
+    for _ = 1, 150 do
+        step(STEP)
+        if enemies[1] and enemies[1].mode == "litany" and #ebullets > 0 then seenLit = true end
+    end
+    assert(seenLit, "boss3 litany did not fire")
     for i = #enemies, 1, -1 do enemies[i] = nil end
     for i = #ebullets, 1, -1 do ebullets[i] = nil end
     player.invuln = 0
@@ -1051,7 +1099,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     sprites.playerQ = {}
@@ -1059,7 +1107,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
         sprites.playerQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player:getWidth(), sprites.player:getHeight())
     end
     sprites.q = {}
-    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2" }) do
+    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
         local img = sprites[n]
         sprites.q[n] = {}
         local fw = img:getWidth() / 5
@@ -1174,7 +1222,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     end
     if check.selftest then selftest() end
     if check.bossshot then
-        if check.bossshot == 2 then floor = 2 newFloor() end
+        if check.bossshot ~= true then floor = check.bossshot newFloor() end
         for _, r in ipairs(rooms) do
             if r.type == "boss" then
                 enterRoom(r)
@@ -1479,7 +1527,7 @@ local function drawRoom()
     for _, b in ipairs(bullets) do love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5) end
     for _, b in ipairs(ebullets) do love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5) end
     for _, e in ipairs(enemies) do
-        local qn = e.boss and (e.boss2 and "boss2" or "boss") or ("enemy_" .. (e.typ or "base"))
+        local qn = e.boss and (e.boss2 and "boss2" or (e.boss3 and "boss3" or "boss")) or ("enemy_" .. (e.typ or "base"))
         local img = sprites[qn]
         if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
             love.graphics.setColor(2.5, 2.5, 2.5)
