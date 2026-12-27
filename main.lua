@@ -244,6 +244,7 @@ local function killEnemy(j)
         local id = randomItem()
         if id then drops[#drops + 1] = { x = e.x, y = e.y, id = id } end
     end
+    if love.math.random(100) <= 7 then orbs[#orbs + 1] = { x = e.x, y = e.y, heal = true } end
     table.remove(enemies, j)
 end
 
@@ -589,8 +590,13 @@ local function step(dt)
     -- xp orbs and item drops
     for i = #orbs, 1, -1 do
         if dist2(orbs[i], player) < 20 * 20 then
-            table.remove(orbs, i)
-            gainXp(1)
+            local o = table.remove(orbs, i)
+            if o.heal then
+                player.hp = math.min(player.maxhp, player.hp + 5)
+                sfx.heal:play()
+            else
+                gainXp(1)
+            end
         end
     end
     for i = #drops, 1, -1 do
@@ -617,7 +623,7 @@ local function selftest()
     local function thaw() for _ = 1, 8 do step(STEP) end end -- consomme un hit-stop eventuel
     assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
     assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320, "sheets ennemis 5 frames")
-    assert(sprites.orb_xp:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
+    assert(sprites.orb_xp:getWidth() == 12 and sprites.orb_heal:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
     local f2 = gen.genFloor(1, 42)
@@ -633,7 +639,9 @@ local function selftest()
     -- auto-attack kills an enemy in range and drops an orb
     enemies[1] = { x = player.x + 40, y = player.y, r = 5, hp = 2, speed = 0, dmg = 8 }
     for _ = 1, 60 do step(STEP) end
-    assert(#enemies == 0 and #orbs == 1, "auto-attack did not kill")
+    local xpOrbs = 0
+    for _, o in ipairs(orbs) do if not o.heal then xpOrbs = xpOrbs + 1 end end
+    assert(#enemies == 0 and xpOrbs == 1, "auto-attack did not kill")
     -- the orb levels up and opens the choice of 3
     player.xp = player.xpNext - 1
     player.x, player.y = orbs[1].x, orbs[1].y
@@ -699,6 +707,13 @@ local function selftest()
     assert(not invOpen, "key i did not close the panel")
     step(STEP)
     assert(time > t0, "game did not resume after closing the panel")
+    -- orbe de soin : le ramassage rend 5 PV
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    orbs = {}
+    player.hp = player.maxhp - 10
+    orbs[1] = { x = player.x, y = player.y, heal = true }
+    step(STEP)
+    assert(player.hp == math.min(player.maxhp, player.maxhp - 5), "heal orb did not heal")
     -- treasure chest gives an item
     local tre = nil
     for _, r in ipairs(rooms) do if r.type == "treasure" then tre = r end end
@@ -849,7 +864,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     sprites.playerQ = {}
@@ -888,6 +903,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
         return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
     end, 0.36)
     sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
+    sfx.heal = synth(function(t, p) return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3 end, 0.15)
     panelFont = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 8)
     fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
     love.graphics.setFont(fontMain)
@@ -1051,7 +1067,7 @@ local function drawRoom()
     love.graphics.setColor(1, 1, 1)
     if r.chest then love.graphics.draw(sprites.chest, r.w / 2 - 6, r.h / 2 - 5, 0, 0.5, 0.5) end
     if r.exit then love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5) end
-    for _, o in ipairs(orbs) do love.graphics.draw(sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5) end
+    for _, o in ipairs(orbs) do love.graphics.draw(o.heal and sprites.orb_heal or sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5) end
     for _, d in ipairs(drops) do love.graphics.draw(sprites["drop_" .. (itemTag[d.id] or "armor")], d.x - 4, d.y - 4, 0, 0.5, 0.5) end
     for _, b in ipairs(bullets) do love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5) end
     for _, b in ipairs(ebullets) do love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5) end
