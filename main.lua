@@ -17,7 +17,7 @@ local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag
+local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
 local UPGRADES = {
@@ -48,6 +48,7 @@ local function enterRoom(r)
     cur = r
     r.entered = true
     enemies, orbs = r.enemies or {}, r.orbs or {}
+    particles = {}
     r.enemies, r.orbs = enemies, orbs
     drops = r.drops or {}
     r.drops = drops
@@ -209,11 +210,25 @@ local function reset()
     newFloor()
 end
 
+-- particules : petits carrés pixel avec fondu d'alpha (poussière, sang, étincelles)
+local P_BLOOD, P_BLOODD, P_DUST, P_SPARK = { 0.76, 0.16, 0.22 }, { 0.45, 0.08, 0.13 }, { 0.42, 0.38, 0.48 }, { 1, 0.85, 0.5 }
+local function puff(x, y, n, col, spd, life, dirA, spread)
+    if #particles > 400 then return end
+    for i = 1, n do
+        local a = dirA and (dirA + (love.math.random() - 0.5) * (spread or 1.2)) or (love.math.random() * math.pi * 2)
+        local v = spd * (0.4 + love.math.random() * 0.6)
+        local l = life * (0.6 + love.math.random() * 0.4)
+        particles[#particles + 1] = { x = x, y = y, vx = math.cos(a) * v, vy = math.sin(a) * v * 0.45, life = l, max = l, col = col, sz = 1 }
+    end
+end
+
 local function killEnemy(j)
     local e = enemies[j]
     runKills = runKills + 1
     sfx.kill:play()
     orbs[#orbs + 1] = { x = e.x, y = e.y }
+    puff(e.x, e.y, 12, P_BLOOD, 80, 0.45)
+    puff(e.x, e.y, 5, P_BLOODD, 60, 0.5)
     if e.typ == "splitter" then
         for k = 1, 2 do
             local m = mkEnemy(e.x + (k * 8 - 12), e.y, "base")
@@ -291,6 +306,10 @@ local function doDash()
     player.dashT = 0.15
     player.invuln = math.max(player.invuln, 0.3)
     player.dashCd = player.dashCdMax
+    local bx, by = player.x - dx / len * 8, player.y - dy / len * 8
+    local back = math.atan2(-dy, -dx)
+    puff(bx, by, 10, P_DUST, 70, 0.4, back, 1.4)
+    puff(bx, by, 5, P_SPARK, 120, 0.3, back, 0.8)
 end
 
 local function doNova()
@@ -429,6 +448,7 @@ local function step(dt)
                 if dist2(b, e) < (e.r + 2) * (e.r + 2) then
                     e.hp = e.hp - player.dmg
                     if player.tags.fire then e.burn = 3 end
+                    puff(e.x, e.y, 4, P_BLOOD, 60, 0.35)
                     if e.hp <= 0 then killEnemy(j) else sfx.hit:play() end
                     gone = true
                     break
@@ -541,6 +561,19 @@ local function step(dt)
         end
     end
 
+    for i = #particles, 1, -1 do
+        local p = particles[i]
+        p.life = p.life - dt
+        if p.life <= 0 then
+            table.remove(particles, i)
+        else
+            p.x = p.x + p.vx * dt
+            p.y = p.y + p.vy * dt
+            local f = 1 - 5 * dt
+            p.vx, p.vy = p.vx * f, p.vy * f
+        end
+    end
+
     -- xp orbs and item drops
     for i = #orbs, 1, -1 do
         if dist2(orbs[i], player) < 20 * 20 then
@@ -599,6 +632,7 @@ local function selftest()
     player.dashCd = 0
     doDash()
     assert(player.invuln > 0 and player.dashT > 0, "dash did not trigger")
+    assert(#particles > 0, "dash spawns particles")
     local x0, y0 = player.x, player.y
     for _ = 1, 6 do step(STEP) end
     assert(player.x ~= x0 or player.y ~= y0, "dash did not move the player")
@@ -812,6 +846,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     end
     itemTag = {}
     for _, it in ipairs(di.items) do itemTag[it.id] = it.tags[1] end
+    particles = {}
     -- SFX synthétisés au chargement (aucun fichier audio)
     local function synth(fn, dur)
         local rate = 22050
@@ -1015,6 +1050,11 @@ local function drawRoom()
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
     local ps = 24 / sprites.player:getHeight()
     love.graphics.draw(sprites.player, sprites.playerQ[(player.animF or 0) + 1], math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps)
+    for _, p in ipairs(particles) do
+        love.graphics.setColor(p.col[1], p.col[2], p.col[3], math.max(0, p.life / p.max))
+        love.graphics.rectangle("fill", math.floor(p.x), math.floor(p.y), p.sz, p.sz)
+    end
+    love.graphics.setColor(1, 1, 1)
     if player.novaFlash > 0 then
         love.graphics.setColor(0.6, 0.8, 1, player.novaFlash / 0.3 * 0.6)
         love.graphics.circle("line", player.x, player.y, 45)
