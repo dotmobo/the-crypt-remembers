@@ -17,7 +17,7 @@ local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs, drops, ebullets, sprites
+local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx
 local time, dead, pending, levelup, victory
 
 local UPGRADES = {
@@ -157,6 +157,7 @@ end
 
 local function killEnemy(j)
     local e = enemies[j]
+    sfx.kill:play()
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     if love.math.random(100) <= 8 then
         local id = randomItem()
@@ -167,6 +168,7 @@ end
 
 local function shootTowards(tx, ty)
     local a = math.atan2(ty - player.y, tx - player.x)
+    sfx.shoot:play()
     bullets[#bullets + 1] = {
         x = player.x, y = player.y,
         vx = math.cos(a) * 220, vy = math.sin(a) * 220, life = 1.2,
@@ -183,6 +185,7 @@ local function openChoice()
         local j = love.math.random(i)
         pool[i], pool[j] = pool[j], pool[i]
     end
+    sfx.levelup:play()
     levelup = { opts = { pool[1], pool[2], pool[3] } }
 end
 
@@ -224,6 +227,7 @@ local function doDash()
     local len = math.sqrt(dx * dx + dy * dy)
     if len == 0 then dx, dy, len = 1, 0, 1 end
     player.dashVx, player.dashVy = dx / len * 330, dy / len * 330
+    sfx.dash:play()
     player.dashT = 0.15
     player.invuln = math.max(player.invuln, 0.3)
     player.dashCd = player.dashCdMax
@@ -232,6 +236,7 @@ end
 local function doNova()
     if dead or levelup or victory or not player.nova or player.novaCd > 0 then return end
     player.novaCd = player.novaCdMax
+    sfx.nova:play()
     player.novaFlash = 0.3
     for j = #enemies, 1, -1 do
         if dist2(enemies[j], player) < 45 * 45 then
@@ -354,7 +359,7 @@ local function step(dt)
                 if dist2(b, e) < (e.r + 2) * (e.r + 2) then
                     e.hp = e.hp - player.dmg
                     if player.tags.fire then e.burn = 3 end
-                    if e.hp <= 0 then killEnemy(j) end
+                    if e.hp <= 0 then killEnemy(j) else sfx.hit:play() end
                     gone = true
                     break
                 end
@@ -371,6 +376,7 @@ local function step(dt)
         local gone = b.life <= 0 or b.x < 0 or b.x > r.w or b.y < 0 or b.y > r.h
         if not gone and player.invuln <= 0 and dist2(b, player) < (4 + player.r) ^ 2 then
             player.hp = player.hp - 10 * player.armorMult
+            sfx.hurt:play()
             player.invuln = 0.6
             if player.hp <= 0 then dead = true end
             gone = true
@@ -396,6 +402,7 @@ local function step(dt)
             end
             if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
                 player.hp = player.hp - e.dmg * player.armorMult
+                sfx.hurt:play()
                 player.invuln = 0.6
                 if player.hp <= 0 then dead = true end
             end
@@ -597,6 +604,26 @@ function love.load(args)  -- args: command-line arguments after the game folder
     for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "boss", "floor_a", "floor_b", "wall" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
+    -- SFX synthétisés au chargement (aucun fichier audio)
+    local function synth(fn, dur)
+        local rate = 22050
+        local n = math.floor(dur * rate)
+        local sd = love.sound.newSoundData(n, rate, 16, 1)
+        for i = 0, n - 1 do sd:setSample(i, fn(i / rate, i / n)) end
+        return love.audio.newSource(sd)
+    end
+    local function nz() return math.random() * 2 - 1 end
+    sfx = {}
+    sfx.shoot = synth(function(t, p) return math.sin(2 * math.pi * (700 * t - 200 * t * t)) * (1 - p) ^ 2 * 0.4 end, 0.06)
+    sfx.hit = synth(function(t, p) return nz() * (1 - p) ^ 3 * 0.35 end, 0.05)
+    sfx.kill = synth(function(t, p) return (math.sin(2 * math.pi * (120 * t - 250 * t * t)) * (1 - p) ^ 2 + nz() * (1 - p) ^ 3 * 0.5) * 0.5 end, 0.12)
+    sfx.dash = synth(function(t, p) return nz() * (1 - p) ^ 2 * 0.3 end, 0.08)
+    sfx.nova = synth(function(t, p) return (math.sin(2 * math.pi * (200 * t - 240 * t * t)) * (1 - p) ^ 1.5 + nz() * (1 - p) ^ 2 * 0.5) * 0.5 end, 0.25)
+    sfx.levelup = synth(function(t, p)
+        local idx = math.min(2, math.floor(p * 3))
+        return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
+    end, 0.36)
+    sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
     canvas = love.graphics.newCanvas(W, H)
     reset()
     if check.selftest then selftest() end
