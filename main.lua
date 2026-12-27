@@ -47,6 +47,9 @@ end
 
 -- États de menu : title | help | shop | play, plus l'overlay pause en jeu
 local mode, pauseOpen, menuSel, shopSel, pauseSel = "title", false, 1, 1, 1
+-- Musique : 0 = ambiance vent (exploration), 1 = morceau de boss ; fondu 0,5 s (GDD 12.2)
+local music, musicF, musicTarget = {}, 0, 0
+local MUSVol = 0.55
 local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 
@@ -65,6 +68,7 @@ end
 local function enterRoom(r)
     cur = r
     r.entered = true
+    musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
     enemies, orbs = r.enemies or {}, r.orbs or {}
     particles = {}
     r.enemies, r.orbs = enemies, orbs
@@ -230,7 +234,7 @@ local function reset()
     player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     runKills, endHandled = 0, false
-    invOpen, pauseOpen = false, false
+    invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     newFloor()
 end
@@ -284,7 +288,7 @@ local function killEnemy(j)
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     puff(e.x, e.y, 12, P_BLOOD, 80, 0.45)
     puff(e.x, e.y, 5, P_BLOODD, 60, 0.5)
-    if e.boss then doShake(8, 0.3) end  -- shake réservé aux moments qui comptent : boss et touché joueur
+    if e.boss then doShake(8, 0.3) musicTarget = 0 end  -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
     if e.typ == "splitter" then
         for k = 1, 2 do
@@ -920,6 +924,14 @@ local function selftest()
     menuSel = 1
     titleActivate()
     assert(mode == "play" and not dead and player.hp == player.maxhp, "title start did not launch a run")
+    -- audio : boucles de musique présentes ; la cible bascule à 1 en salle boss, 0 après reset
+    assert(music.explore:isLooping() and music.boss:isLooping(), "music loops missing")
+    local bossRoom
+    for _, r in ipairs(rooms) do if r.type == "boss" then bossRoom = r end end
+    enterRoom(bossRoom)
+    assert(musicTarget == 1, "music target not set in boss room")
+    reset()
+    assert(musicTarget == 0, "music target not reset")
     -- minimap orientation: east right, south down
     local westX = mapPos({ gx = -1, gy = 0 })
     local eastX = mapPos({ gx = 1, gy = 0 })
@@ -992,6 +1004,66 @@ function love.load(args)  -- args: command-line arguments after the game folder
     end, 0.36)
     sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
     sfx.heal = synth(function(t, p) return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3 end, 0.15)
+    -- Musique : deux boucles synthétisées (GDD 12) : ambiance vent + morceau gothique de boss.
+    -- Boucles sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée.
+    local function smoothLoop(sd, fadeN)
+        local n = sd:getSampleCount()
+        local head = {}
+        for i = 0, fadeN - 1 do head[i + 1] = sd:getSample(i) end
+        for i = 0, fadeN - 1 do
+            local a = i / fadeN
+            local j = n - fadeN + i
+            sd:setSample(j, sd:getSample(j) * (1 - a) + head[i + 1] * a)
+        end
+    end
+    local function synthMusic(fn, dur)
+        local n = math.floor(dur * 22050)
+        local sd = love.sound.newSoundData(n, 22050, 16, 1)
+        for i = 0, n - 1 do sd:setSample(i, fn(i / 22050)) end
+        smoothLoop(sd, math.floor(22050 * 0.4))
+        local src = love.audio.newSource(sd)
+        src:setLooping(true)
+        return src
+    end
+    music.explore = (function()
+        local y = 0  -- état du passe-bas un pôle
+        return synthMusic(function(t)
+            local gust = (0.55 + 0.45 * math.sin(2 * math.pi * t / 8)) * (0.7 + 0.3 * math.sin(2 * math.pi * t / 4 + 1.3))
+            y = y + 0.12 * ((math.random() * 2 - 1) * gust - y)
+            local drone = math.sin(2 * math.pi * 55 * t) + 0.5 * math.sin(2 * math.pi * 82.5 * t)
+            return (y * 1.6 + drone * 0.25 * (0.8 + 0.2 * math.sin(2 * math.pi * t / 4))) * 0.16
+        end, 8)
+    end)()
+    local BARPAT = {
+        { { 0, 293.66 }, { 1.2, 349.23 } },
+        { { 0, 440 }, { 1.2, 349.23 } },
+        { { 0, 293.66 }, { 1.2, 220 } },
+        { { 0, 349.23 }, { 1.2, 293.66 } },
+    }
+    music.boss = synthMusic(function(t)
+        local bar = math.floor(t / 2.4) % 4
+        local bt = t - bar * 2.4
+        local v = 0
+        for _, k0 in ipairs({ 0, 1.2 }) do  -- kick battement de coeur, temps 1 et 3
+            local tau = bt - k0
+            if tau >= 0 and tau < 0.3 then
+                v = v + math.sin(2 * math.pi * (100 * tau - 110 * tau * tau)) * math.exp(-12 * tau) * 0.5
+            end
+        end
+        for _, nt in ipairs(BARPAT[bar + 1]) do  -- arpège mineur rare, timbre cloche
+            local tau = bt - nt[1]
+            if tau >= 0 and tau < 1 then
+                v = v + (math.sin(2 * math.pi * nt[2] * tau) * math.exp(-5 * tau) * 0.5
+                    + math.sin(4 * math.pi * nt[2] * tau) * math.exp(-9 * tau) * 0.15) * 0.32
+            end
+        end
+        return v + (math.sin(2 * math.pi * 73.42 * t) + 0.7 * math.sin(2 * math.pi * 110 * t))
+            * (0.8 + 0.2 * math.sin(2 * math.pi * t / 1.6)) * 0.1
+    end, 9.6)
+    music.explore:setVolume(MUSVol)
+    music.boss:setVolume(0)
+    music.explore:play()
+    music.boss:play()
     panelFont = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 8)
     fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
     love.graphics.setFont(fontMain)
@@ -1057,6 +1129,8 @@ function love.keypressed(key)
         if not levelup and not invOpen and not dead and not victory then
             pauseOpen = not pauseOpen
             pauseSel = 1
+            if pauseOpen then music.explore:pause() music.boss:pause()
+            else music.explore:play() music.boss:play() end
         end
         return
     end
@@ -1131,6 +1205,9 @@ function love.update(dt)
     end
     if check.frames then dt = STEP end  -- repeatable scripted run
     if mode == "play" and not pauseOpen then
+        musicF = musicF + math.max(-dt * 2, math.min(dt * 2, musicTarget - musicF))
+        music.explore:setVolume((1 - musicF) * MUSVol)
+        music.boss:setVolume(musicF * MUSVol)
         acc = acc + math.min(dt, 0.25)
         while acc >= STEP do
             step(STEP)
