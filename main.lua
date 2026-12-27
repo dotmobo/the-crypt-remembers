@@ -17,7 +17,7 @@ local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs, drops, ebullets
+local player, bullets, enemies, orbs, drops, ebullets, sprites
 local time, dead, pending, levelup, victory
 
 local UPGRADES = {
@@ -38,7 +38,7 @@ local function mkEnemy(x, y, typ)
     local st = EDATA[typ or "base"]
     local speed = st.speed
     if typ ~= "runner" then speed = math.min(70, st.speed + floor * 4) end
-    return { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg }
+    return { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base" }
 end
 
 local function enterRoom(r)
@@ -593,6 +593,10 @@ function love.load(args)  -- args: command-line arguments after the game folder
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
+    sprites = {}
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "boss" }) do
+        sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
+    end
     canvas = love.graphics.newCanvas(W, H)
     reset()
     if check.selftest then selftest() end
@@ -703,17 +707,18 @@ local function drawRoom()
     love.graphics.setColor(1, 0.5, 0.2)
     for _, b in ipairs(ebullets) do love.graphics.rectangle("fill", b.x - 2, b.y - 2, 4, 4) end
     for _, e in ipairs(enemies) do
+        local img = e.boss and sprites.boss or sprites["enemy_" .. (e.typ or "base")]
         if e.boss and e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
-            love.graphics.setColor(1, 1, 1)
+            love.graphics.setColor(2.5, 2.5, 2.5)
         elseif e.boss and e.mode == "charge" then
-            love.graphics.setColor(1, 0.5, 0.2)
+            love.graphics.setColor(1.6, 0.8, 0.5)
         else
-            love.graphics.setColor(0.75, 0.2, 0.25)
+            love.graphics.setColor(1, 1, 1)
         end
-        love.graphics.circle("fill", e.x, e.y, e.r)
+        love.graphics.draw(img, math.floor(e.x - img:getWidth() / 2), math.floor(e.y - img:getHeight() / 2))
     end
-    if player.dashT > 0 then love.graphics.setColor(1, 1, 1) else love.graphics.setColor(1, 0.72, 0.3) end
-    love.graphics.circle("fill", player.x, player.y, player.r)
+    if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
+    love.graphics.draw(sprites.player, math.floor(player.x - 8), math.floor(player.y - 8))
     if player.novaFlash > 0 then
         love.graphics.setColor(0.6, 0.8, 1, player.novaFlash / 0.3 * 0.6)
         love.graphics.circle("line", player.x, player.y, 45)
