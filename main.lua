@@ -195,7 +195,7 @@ local function reset()
     seed = love.math.random(1, 1000000000)
     floor = 1
     player = {
-        x = 0, y = 0, r = 5, fx = 1, fy = 0, fireCd = 0, invuln = 0,
+        x = 0, y = 0, r = 8, fx = 1, fy = 0, fireCd = 0, invuln = 0,
         level = 1, xp = 0, xpNext = 5,
         dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, novaCd = 0, novaFlash = 0,
         items = {}, itemList = {}, upgrades = {}, tags = {},
@@ -216,7 +216,7 @@ local function killEnemy(j)
     if e.typ == "splitter" then
         for k = 1, 2 do
             local m = mkEnemy(e.x + (k * 8 - 12), e.y, "base")
-            m.hp, m.r = 6, 4
+            m.hp, m.r = 6, 6
             enemies[#enemies + 1] = m
         end
     end
@@ -390,7 +390,7 @@ local function step(dt)
             local push = (dname == "w" and dx < 0) or (dname == "e" and dx > 0)
                        or (dname == "n" and dy < 0) or (dname == "s" and dy > 0)
             local px, py = gen.GAPOUT[dname](r)
-            if push and (player.x - px) ^ 2 + (player.y - py) ^ 2 < 49 then
+            if push and (player.x - px) ^ 2 + (player.y - py) ^ 2 < 110 then
                 goRoom(dname)
                 return
             end
@@ -510,7 +510,7 @@ local function step(dt)
     end
 
     -- treasure chest gives an item
-    if r.chest and dist2(player, { x = r.w / 2, y = r.h / 2 }) < 100 then
+    if r.chest and dist2(player, { x = r.w / 2, y = r.h / 2 }) < 225 then
         r.chest = false
         local id = randomItem()
         if id then
@@ -528,13 +528,13 @@ local function step(dt)
 
     -- xp orbs and item drops
     for i = #orbs, 1, -1 do
-        if dist2(orbs[i], player) < 14 * 14 then
+        if dist2(orbs[i], player) < 20 * 20 then
             table.remove(orbs, i)
             gainXp(1)
         end
     end
     for i = #drops, 1, -1 do
-        if dist2(drops[i], player) < 14 * 14 then
+        if dist2(drops[i], player) < 20 * 20 then
             giveItem(table.remove(drops, i).id)
         end
     end
@@ -669,7 +669,7 @@ local function selftest()
     -- boss patterns: telegraph then ring, charge, and its bullets hurt the player
     player.x, player.y = cur.w / 2, cur.h / 2
     for i = #enemies, 1, -1 do enemies[i] = nil end
-    enemies[1] = { x = player.x + 40, y = player.y, r = 10, hp = 30, maxhp = 30, speed = 0, dmg = 15,
+    enemies[1] = { x = player.x + 40, y = player.y, r = 10, hp = 300, maxhp = 300, speed = 0, dmg = 15,
                    boss = true, mode = "chase", t = 0, next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
     player.hp = 999  -- survivre aux tests du boss quel que soit le seed
     for _ = 1, 40 do step(STEP) end
@@ -932,7 +932,7 @@ local function drawRoom()
 
     -- walls with gaps at doors
     love.graphics.setColor(1, 1, 1)
-    local half = 10
+    local half = 14
     if r.doors.n then wallSeg(0, -8, r.w / 2 - half, 8) wallSeg(r.w / 2 + half, -8, r.w / 2 - half, 8)
     else wallSeg(0, -8, r.w, 8) end
     if r.doors.s then wallSeg(0, r.h, r.w / 2 - half, 8) wallSeg(r.w / 2 + half, r.h, r.w / 2 - half, 8)
@@ -959,13 +959,13 @@ local function drawRoom()
         love.graphics.circle("fill", r.exit.x, r.exit.y, 5)
     end
     love.graphics.setColor(0.4, 0.8, 1)
-    for _, o in ipairs(orbs) do love.graphics.circle("fill", o.x, o.y, 2) end
+    for _, o in ipairs(orbs) do love.graphics.circle("fill", o.x, o.y, 3) end
     love.graphics.setColor(0.9, 0.75, 0.3)
-    for _, d in ipairs(drops) do love.graphics.rectangle("fill", d.x - 3, d.y - 3, 6, 6) end
+    for _, d in ipairs(drops) do love.graphics.rectangle("fill", d.x - 4, d.y - 4, 8, 8) end
     love.graphics.setColor(1, 0.9, 0.5)
-    for _, b in ipairs(bullets) do love.graphics.rectangle("fill", b.x - 1, b.y - 1, 2, 2) end
+    for _, b in ipairs(bullets) do love.graphics.rectangle("fill", b.x - 1.5, b.y - 1.5, 3, 3) end
     love.graphics.setColor(1, 0.5, 0.2)
-    for _, b in ipairs(ebullets) do love.graphics.rectangle("fill", b.x - 2, b.y - 2, 4, 4) end
+    for _, b in ipairs(ebullets) do love.graphics.rectangle("fill", b.x - 3, b.y - 3, 6, 6) end
     for _, e in ipairs(enemies) do
         local img = e.boss and sprites.boss or sprites["enemy_" .. (e.typ or "base")]
         if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
@@ -975,12 +975,13 @@ local function drawRoom()
         else
             love.graphics.setColor(1, 1, 1)
         end
-        local s = 16 / img:getWidth()
+        local fw = e.boss and 32 or 24
+        local s = fw / img:getWidth()
         love.graphics.draw(img, math.floor(e.x - img:getWidth() * s / 2), math.floor(e.y - img:getHeight() * s / 2), 0, s, s)
     end
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
-    local ps = 16 / sprites.player:getWidth()
-    love.graphics.draw(sprites.player, math.floor(player.x - 8), math.floor(player.y - 8), 0, ps, ps)
+    local ps = 24 / sprites.player:getWidth()
+    love.graphics.draw(sprites.player, math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps)
     if player.novaFlash > 0 then
         love.graphics.setColor(0.6, 0.8, 1, player.novaFlash / 0.3 * 0.6)
         love.graphics.circle("line", player.x, player.y, 45)
