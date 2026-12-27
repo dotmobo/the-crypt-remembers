@@ -5,12 +5,16 @@ local STEP = 1 / 60
 local W, H = 320, 180      -- canvas (pixel art), une salle tient l'écran
 local MAXFLOOR = 3
 local gen = require("src.gen")
+local di = require("data.items")
+local ITEMS, SYNERGIES = di.items, di.synergies
+local EDATA = require("data.enemies")
+local TAGCOL = { fire = { 0.95, 0.45, 0.2 }, spectral = { 0.55, 0.8, 1 }, armor = { 0.6, 0.6, 0.7 } }
 
 local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs
+local player, bullets, enemies, orbs, drops
 local time, dead, pending, levelup, victory
 
 local UPGRADES = {
@@ -27,8 +31,11 @@ local function dist2(a, b)
     return dx * dx + dy * dy
 end
 
-local function mkEnemy(x, y)
-    return { x = x, y = y, r = 5, hp = 3 + floor, speed = math.min(70, 38 + floor * 4), dmg = 8 }
+local function mkEnemy(x, y, typ)
+    local st = EDATA[typ or "base"]
+    local speed = st.speed
+    if typ ~= "runner" then speed = math.min(70, st.speed + floor * 4) end
+    return { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg }
 end
 
 local function enterRoom(r)
@@ -36,6 +43,8 @@ local function enterRoom(r)
     r.entered = true
     enemies, orbs = r.enemies or {}, r.orbs or {}
     r.enemies, r.orbs = enemies, orbs
+    drops = r.drops or {}
+    r.drops = drops
     bullets = {}
     if not r.spawned then
         r.spawned = true
@@ -45,7 +54,9 @@ local function enterRoom(r)
                 local gx, gy = gen.GAP[d.n](r)
                 gaps[#gaps + 1] = { x = gx, y = gy }
             end
-            for _ = 1, r.count do
+            for k = 1, r.count do
+                local typ = "base"
+                if k % 4 == 0 then typ = "runner" elseif k % 5 == 0 then typ = "tank" end
                 local x, y = 12, 12
                 for _ = 1, 10 do  -- not on the entry point, not at room centre
                     x, y = love.math.random(12, r.w - 12), love.math.random(12, r.h - 12)
@@ -55,7 +66,7 @@ local function enterRoom(r)
                     end
                     if ok then break end
                 end
-                enemies[#enemies + 1] = mkEnemy(x, y)
+                enemies[#enemies + 1] = mkEnemy(x, y, typ)
             end
         elseif r.type == "boss" then
             enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30, speed = 32, dmg = 15 }
@@ -88,6 +99,40 @@ local function newFloor()
     player.x, player.y = cur.w / 2, cur.h / 2
 end
 
+local function giveItem(id)
+    for _, it in ipairs(ITEMS) do
+        if it.id == id then
+            player.items[id] = true
+            player.itemList[#player.itemList + 1] = id
+            for _, t in ipairs(it.tags) do player.tags[t] = (player.tags[t] or 0) + 1 end
+            for k, v in pairs(it.mods) do
+                if k == "dashCd" then player.dashCdMax = math.max(0.4, player.dashCdMax + v)
+                else player[k] = player[k] + v end
+            end
+            if it.mods.maxhp then player.hp = math.min(player.maxhp, player.hp + it.mods.maxhp) end
+            break
+        end
+    end
+    for _, s in ipairs(SYNERGIES) do
+        local ok = true
+        for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
+        if ok then
+            if s.id == "pyromancy" then player.burnMult = 2
+            elseif s.id == "symbiosis" then player.dashIgnite = true
+            elseif s.id == "ward" then player.armorMult = 0.7 end
+        end
+    end
+end
+
+local function randomItem()
+    local pool = {}
+    for _, it in ipairs(ITEMS) do
+        if not player.items[it.id] then pool[#pool + 1] = it.id end
+    end
+    if #pool == 0 then return nil end
+    return pool[love.math.random(#pool)]
+end
+
 local function reset()
     seed = love.math.random(1, 1000000000)
     floor = 1
@@ -97,13 +142,19 @@ local function reset()
         level = 1, xp = 0, xpNext = 5,
         dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, dashCdMax = 1.2,
         nova = false, novaCd = 0, novaCdMax = 5, novaFlash = 0,
+        items = {}, itemList = {}, tags = {}, burnMult = 1, dashIgnite = false, armorMult = 1,
     }
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     newFloor()
 end
 
 local function killEnemy(j)
-    orbs[#orbs + 1] = { x = enemies[j].x, y = enemies[j].y }
+    local e = enemies[j]
+    orbs[#orbs + 1] = { x = e.x, y = e.y }
+    if love.math.random(100) <= 8 then
+        local id = randomItem()
+        if id then drops[#drops + 1] = { x = e.x, y = e.y, id = id } end
+    end
     table.remove(enemies, j)
 end
 
@@ -198,6 +249,11 @@ local function step(dt)
         player.dashT = player.dashT - dt
         player.x = math.max(player.r, math.min(r.w - player.r, player.x + player.dashVx * dt))
         player.y = math.max(player.r, math.min(r.h - player.r, player.y + player.dashVy * dt))
+        if player.dashIgnite then
+            for _, e in ipairs(enemies) do
+                if dist2(e, player) < (e.r + player.r + 2) ^ 2 then e.burn = 3 end
+            end
+        end
     else
         local dx, dy = moveDir()
         if dx ~= 0 or dy ~= 0 then
@@ -243,6 +299,7 @@ local function step(dt)
                 local e = enemies[j]
                 if dist2(b, e) < (e.r + 2) * (e.r + 2) then
                     e.hp = e.hp - player.dmg
+                    if player.tags.fire then e.burn = 3 end
                     if e.hp <= 0 then killEnemy(j) end
                     gone = true
                     break
@@ -252,15 +309,23 @@ local function step(dt)
         if gone then table.remove(bullets, i) end
     end
 
-    -- enemies chase and touch
+    -- enemies burn, chase and touch
     for i = #enemies, 1, -1 do
         local e = enemies[i]
-        local a = math.atan2(player.y - e.y, player.x - e.x)
-        e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
-        if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
-            player.hp = player.hp - e.dmg
-            player.invuln = 0.6
-            if player.hp <= 0 then dead = true end
+        local gone = false
+        if e.burn and e.burn > 0 then
+            e.burn = e.burn - dt
+            e.hp = e.hp - 3 * player.burnMult * dt
+            if e.hp <= 0 then killEnemy(i) gone = true end
+        end
+        if not gone then
+            local a = math.atan2(player.y - e.y, player.x - e.x)
+            e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
+            if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
+                player.hp = player.hp - e.dmg * player.armorMult
+                player.invuln = 0.6
+                if player.hp <= 0 then dead = true end
+            end
         end
     end
 
@@ -270,21 +335,31 @@ local function step(dt)
         if r.type == "boss" then r.exit = { x = r.w / 2, y = r.h / 2 } end
     end
 
-    -- treasure chest
+    -- treasure chest gives an item
     if r.chest and dist2(player, { x = r.w / 2, y = r.h / 2 }) < 100 then
         r.chest = false
-        local pool = {}
-        for _, u in ipairs(UPGRADES) do
-            if u.id ~= "nova" or player.nova then pool[#pool + 1] = u end
+        local id = randomItem()
+        if id then
+            giveItem(id)
+        else
+            local pool = {}
+            for _, u in ipairs(UPGRADES) do
+                if u.id ~= "nova" or player.nova then pool[#pool + 1] = u end
+            end
+            pool[love.math.random(#pool)].apply(player)
         end
-        pool[love.math.random(#pool)].apply(player)
     end
 
-    -- xp orbs
+    -- xp orbs and item drops
     for i = #orbs, 1, -1 do
         if dist2(orbs[i], player) < 14 * 14 then
             table.remove(orbs, i)
             gainXp(1)
+        end
+    end
+    for i = #drops, 1, -1 do
+        if dist2(drops[i], player) < 14 * 14 then
+            giveItem(table.remove(drops, i).id)
         end
     end
 
@@ -337,7 +412,20 @@ local function selftest()
     player.novaCd = 0
     doNova()
     assert(#enemies == 0, "nova did not kill")
-    -- treasure chest gives an upgrade
+    -- items: mods, tags and synergies
+    local dmg0 = player.dmg
+    giveItem("ember_fang")
+    giveItem("cinder_brand")
+    assert(player.dmg == dmg0 + 3, "item mods not applied")
+    assert(player.burnMult == 2, "pyromancy synergy not triggered")
+    giveItem("wraith_silk")
+    assert(player.dashIgnite, "symbiosis synergy not triggered")
+    enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 50, speed = 0, dmg = 8 }
+    player.dashCd = 0
+    doDash()
+    step(STEP)
+    assert(enemies[1] and (enemies[1].burn or 0) > 0, "burn not applied")
+    -- treasure chest gives an item
     local tre = nil
     for _, r in ipairs(rooms) do if r.type == "treasure" then tre = r end end
     enterRoom(tre)
@@ -348,9 +436,10 @@ local function selftest()
         for k, v in pairs(before) do if player[k] ~= v then return true end end
         return false
     end
+    local nItems = #player.itemList
     step(STEP)
     assert(not tre.chest, "chest did not open")
-    assert(changed(), "chest gave nothing")
+    assert(#player.itemList == nItems + 1 or changed(), "chest gave nothing")
     -- boss room: killing everything opens the exit, which advances the floor
     local boss = nil
     for _, r in ipairs(rooms) do if r.type == "boss" then boss = r end end
@@ -494,6 +583,8 @@ local function drawRoom()
     end
     love.graphics.setColor(0.4, 0.8, 1)
     for _, o in ipairs(orbs) do love.graphics.circle("fill", o.x, o.y, 2) end
+    love.graphics.setColor(0.9, 0.75, 0.3)
+    for _, d in ipairs(drops) do love.graphics.rectangle("fill", d.x - 3, d.y - 3, 6, 6) end
     love.graphics.setColor(0.75, 0.2, 0.25)
     for _, e in ipairs(enemies) do love.graphics.circle("fill", e.x, e.y, e.r) end
     love.graphics.setColor(1, 0.9, 0.5)
@@ -516,6 +607,14 @@ local function drawRoom()
     love.graphics.rectangle("fill", 6, 6, 60 * math.max(0, player.hp / player.maxhp), 4)
     love.graphics.setColor(0.3, 0.6, 1)
     love.graphics.rectangle("fill", 6, 12, 60 * player.xp / player.xpNext, 3)
+    local ix = 6
+    for _, id in ipairs(player.itemList) do
+        local t = "armor"
+        for _, it in ipairs(ITEMS) do if it.id == id then t = it.tags[1] break end end
+        love.graphics.setColor(TAGCOL[t][1], TAGCOL[t][2], TAGCOL[t][3])
+        love.graphics.rectangle("fill", ix, 18, 4, 4)
+        ix = ix + 6
+    end
     love.graphics.print(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
         math.floor(time / 60), math.floor(time % 60)), 70, 4)
     -- minimap: current room white, visited grey, unknown dark
