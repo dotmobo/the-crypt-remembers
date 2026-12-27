@@ -18,7 +18,7 @@ local testInput  -- selftest only: fake held direction, so doors can be walked t
 local canvas
 local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx
-local time, dead, pending, levelup, victory
+local time, dead, pending, levelup, victory, runKills, endHandled
 
 local UPGRADES = {
     { id = "dmg",  label = "Damage +1",            apply = function(p) p.dmg = p.dmg + 1 end },
@@ -140,6 +140,24 @@ local function randomItem()
     return pool[love.math.random(#pool)]
 end
 
+-- meta-currency: souls banked at run end, persisted in save dir
+local meta = { souls = 0 }
+local function metaLoad()
+    if love.filesystem.getInfo("meta.json") then
+        for line in love.filesystem.lines("meta.json") do
+            local v = line:match("^souls=(%d+)$")
+            if v then meta.souls = tonumber(v) end
+        end
+    end
+end
+local function metaSave()
+    if check.selftest then return end
+    love.filesystem.write("meta.json", "souls=" .. meta.souls .. "\n")
+end
+local function runSouls()
+    return runKills + (floor - 1) * 10 + (victory and 25 or 0)
+end
+
 local function reset()
     seed = love.math.random(1, 1000000000)
     floor = 1
@@ -152,11 +170,13 @@ local function reset()
         items = {}, itemList = {}, tags = {}, burnMult = 1, dashIgnite = false, armorMult = 1,
     }
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
+    runKills, endHandled = 0, false
     newFloor()
 end
 
 local function killEnemy(j)
     local e = enemies[j]
+    runKills = runKills + 1
     sfx.kill:play()
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     if love.math.random(100) <= 8 then
@@ -448,6 +468,12 @@ local function step(dt)
         if floor >= MAXFLOOR then victory = true
         else floor = floor + 1 newFloor() end
     end
+
+    if (dead or victory) and not endHandled then
+        endHandled = true
+        meta.souls = meta.souls + runSouls()
+        metaSave()
+    end
 end
 
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
@@ -573,6 +599,17 @@ local function selftest()
     player.invuln = 0
     step(STEP)
     assert(dead, "contact damage did not kill")
+    -- meta: souls banked at run end, save file round-trips
+    assert(endHandled, "run end not handled")
+    assert(meta.souls > 0, "no souls banked")
+    love.filesystem.write("metatest.json", "souls=" .. meta.souls .. "\n")
+    local got = 0
+    for line in love.filesystem.lines("metatest.json") do
+        local v = line:match("^souls=(%d+)$")
+        if v then got = tonumber(v) end
+    end
+    love.filesystem.remove("metatest.json")
+    assert(got == meta.souls, "meta roundtrip failed")
     -- minimap orientation: east right, south down
     local westX = mapPos({ gx = -1, gy = 0 })
     local eastX = mapPos({ gx = 1, gy = 0 })
@@ -624,6 +661,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
         return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
     end, 0.36)
     sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
+    metaLoad()
     canvas = love.graphics.newCanvas(W, H)
     reset()
     if check.selftest then selftest() end
@@ -804,6 +842,8 @@ local function drawRoom()
     end
     love.graphics.print(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
         math.floor(time / 60), math.floor(time % 60)), 70, 4)
+    love.graphics.setColor(0.85, 0.75, 0.95)
+    love.graphics.print("Souls " .. meta.souls, 6, 6)
     drawOrb(22, 158, 15, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
     local novaFrac = player.nova and (player.novaCd > 0 and (1 - player.novaCd / player.novaCdMax) or 1) or 0
     drawOrb(298, 158, 15, novaFrac, 0.2, 0.35, 0.8, not player.nova)
@@ -843,6 +883,7 @@ local function drawRoom()
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 14, W, "center")
+        love.graphics.printf("+" .. runSouls() .. " souls", 0, H / 2 + 2, W, "center")
         love.graphics.printf(("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
             math.floor(time / 60), math.floor(time % 60), player.level, floor, MAXFLOOR),
             0, H / 2 - 2, W, "center")
