@@ -198,6 +198,7 @@ local function reset()
         x = 0, y = 0, r = 8, fx = 1, fy = 0, fireCd = 0, invuln = 0,
         level = 1, xp = 0, xpNext = 5,
         dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, novaCd = 0, novaFlash = 0,
+        animT = 0, animS = "idle", animF = 0,
         items = {}, itemList = {}, upgrades = {}, tags = {},
     }
     recalcStats()
@@ -383,6 +384,15 @@ local function step(dt)
         end
     end
 
+    -- animation : dash > marche > idle
+    local mdx, mdy = moveDir()
+    local astate = (player.dashT > 0) and "dash" or ((mdx ~= 0 or mdy ~= 0) and "walk" or "idle")
+    if astate ~= player.animS then player.animS, player.animT = astate, 0 end
+    player.animT = player.animT + dt
+    player.animF = astate == "dash" and (6 + math.floor(player.animT / 0.07) % 2)
+        or astate == "walk" and (2 + math.floor(player.animT / 0.12) % 4)
+        or math.floor(player.animT * 2) % 2
+
     -- open door touched while pushing into it -> next room
     if r.cleared then
         local dx, dy = moveDir()
@@ -554,6 +564,7 @@ end
 
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
 local function selftest()
+    assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
     local f2 = gen.genFloor(1, 42)
@@ -985,8 +996,8 @@ local function drawRoom()
         love.graphics.draw(img, math.floor(e.x - img:getWidth() * s / 2), math.floor(e.y - img:getHeight() * s / 2), 0, s, s)
     end
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
-    local ps = 24 / sprites.player:getWidth()
-    love.graphics.draw(sprites.player, math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps)
+    local ps = 24 / sprites.player:getHeight()
+    love.graphics.draw(sprites.player, math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps, 0, player.animF * 48, 0)
     if player.novaFlash > 0 then
         love.graphics.setColor(0.6, 0.8, 1, player.novaFlash / 0.3 * 0.6)
         love.graphics.circle("line", player.x, player.y, 45)
