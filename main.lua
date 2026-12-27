@@ -863,6 +863,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
 end
 
 function love.keypressed(key)
+    if key == "escape" then love.event.quit() return end
     if levelup then
         if key == "1" then pickUpgrade(1)
         elseif key == "2" then pickUpgrade(2)
