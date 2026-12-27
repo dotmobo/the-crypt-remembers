@@ -257,7 +257,7 @@ local function reset()
         x = 0, y = 0, r = 8, fx = 1, fy = 0, fireCd = 0, invuln = 0,
         level = 1, xp = 0, xpNext = 5,
         dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, novaCd = 0, novaFlash = 0,
-        animT = 0, animS = "idle", animF = 0,
+        animT = 0, animS = "idle", animF = 0, dir = 2,
         items = {}, itemList = {}, upgrades = {}, tags = {},
     }
     recalcStats()
@@ -567,14 +567,18 @@ local function step(dt)
         end
     end
 
-    -- animation : dash > marche > idle
+    -- animation : dash > marche > idle ; facing 8 directions par le mouvement
     local mdx, mdy = moveDir()
     local astate = (player.dashT > 0) and "dash" or ((mdx ~= 0 or mdy ~= 0) and "walk" or "idle")
     if astate ~= player.animS then player.animS, player.animT = astate, 0 end
     player.animT = player.animT + dt
-    player.animF = astate == "dash" and (6 + math.floor(player.animT / 0.07) % 2)
-        or astate == "walk" and (2 + math.floor(player.animT / 0.12) % 4)
-        or math.floor(player.animT * 2) % 2
+    if mdx ~= 0 or mdy ~= 0 then
+        player.dir = ((math.floor(math.atan2(mdy, mdx) / (math.pi / 4) + 0.5) % 8) + 8) % 8
+    end
+    local af = astate == "idle" and 0 or math.floor(player.animT / (astate == "dash" and 0.05 or 0.07)) % 8
+    player.animImg = astate == "idle" and sprites.player_idle or sprites.player_walk
+    player.animQ = astate == "idle" and sprites.playerQ[player.dir + 1]
+        or sprites.playerWalkQ[player.dir * 8 + af + 1]
 
     -- open door touched while pushing into it -> next room
     if r.cleared then
@@ -775,7 +779,8 @@ end
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
 local function selftest()
     local function thaw() for _ = 1, 8 do step(STEP) end end -- consomme un hit-stop eventuel
-    assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
+    assert(sprites.player_idle:getWidth() == 384 and sprites.player_idle:getHeight() == 48
+        and sprites.player_walk:getWidth() == 3072, "player sheets 8 dirs idle + marche 8 frames")
     assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320
         and sprites.boss2:getWidth() == 320 and sprites.boss3:getWidth() == 320, "sheets ennemis 5 frames")
     assert(sprites.wall2:getWidth() == 16 and sprites.wall3:getWidth() == 16
@@ -927,6 +932,14 @@ local function selftest()
     for i = #enemies, 1, -1 do enemies[i] = nil end
     for i = #ebullets, 1, -1 do ebullets[i] = nil end
     player.invuln = 0
+    -- facing 8 directions : le mouvement choisit la rotation
+    testInput = { 1, 0 }
+    step(STEP)
+    assert(player.dir == 0, "facing east")
+    testInput = { 0, 1 }
+    step(STEP)
+    assert(player.dir == 2, "facing south")
+    testInput = nil
     -- walking into an open door changes room (push toward the door, like a player)
     local old = cur
     local dname = nil
@@ -1101,13 +1114,17 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
+    for _, n in ipairs({ "player_idle", "player_walk", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
     "floor_a2", "floor_b2", "floor_c2", "wall2", "floor_a3", "floor_b3", "floor_c3", "wall3", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     sprites.playerQ = {}
     for i = 0, 7 do
-        sprites.playerQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player:getWidth(), sprites.player:getHeight())
+        sprites.playerQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_idle:getWidth(), sprites.player_idle:getHeight())
+    end
+    sprites.playerWalkQ = {}
+    for i = 0, 63 do
+        sprites.playerWalkQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
     end
     sprites.q = {}
     for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
@@ -1415,7 +1432,7 @@ local function drawMenu()
         love.graphics.setColor(0.85, 0.75, 0.95)
         love.graphics.printf("Prototype Roguelite", 0, 40, W, "center")
         love.graphics.setColor(1, 1, 1)
-        love.graphics.draw(sprites.player, sprites.playerQ[math.floor(love.timer.getTime() * 2) % 2 + 1], W / 2 - 24, 88)
+        love.graphics.draw(sprites.player_idle, sprites.playerQ[3], W / 2 - 24, 88)
         for i = 1, #TITLE_ITEMS do
             if i == menuSel then love.graphics.setColor(0.95, 0.85, 0.55) else love.graphics.setColor(0.55, 0.55, 0.62) end
             local label = TITLE_ITEMS[i]
@@ -1548,8 +1565,8 @@ local function drawRoom()
         love.graphics.draw(img, sprites.q[qn][(e.animF or 0) + 1], math.floor(e.x - fw / 2), math.floor(e.y - fw / 2), 0, s, s)
     end
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
-    local ps = 24 / sprites.player:getHeight()
-    love.graphics.draw(sprites.player, sprites.playerQ[(player.animF or 0) + 1], math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps)
+    local ps = 24 / sprites.player_idle:getHeight()
+    love.graphics.draw(player.animImg or sprites.player_idle, player.animQ or sprites.playerQ[3], math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps)
     for _, p in ipairs(particles) do
         love.graphics.setColor(p.col[1], p.col[2], p.col[3], math.max(0, p.life / p.max))
         love.graphics.rectangle("fill", math.floor(p.x), math.floor(p.y), p.sz, p.sz)
