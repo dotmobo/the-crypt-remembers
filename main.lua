@@ -17,7 +17,7 @@ local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain
+local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
 local UPGRADES = {
@@ -571,6 +571,7 @@ end
 local function selftest()
     assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
     assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320, "sheets ennemis 5 frames")
+    assert(sprites.orb_xp:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
     local f2 = gen.genFloor(1, 42)
@@ -793,7 +794,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "floor_c", "wall" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     sprites.playerQ = {}
@@ -809,6 +810,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
             sprites.q[n][i + 1] = love.graphics.newQuad(i * fw, 0, fw, img:getHeight(), img:getWidth(), img:getHeight())
         end
     end
+    itemTag = {}
+    for _, it in ipairs(di.items) do itemTag[it.id] = it.tags[1] end
     -- SFX synthétisés au chargement (aucun fichier audio)
     local function synth(fn, dur)
         local rate = 22050
@@ -987,20 +990,13 @@ local function drawRoom()
     end
 
     -- entities
-    love.graphics.setColor(0.9, 0.75, 0.3)
-    if r.chest then love.graphics.rectangle("fill", r.w / 2 - 6, r.h / 2 - 5, 12, 10) end
-    if r.exit then
-        love.graphics.setColor(0.5, 0.9, 0.5)
-        love.graphics.circle("fill", r.exit.x, r.exit.y, 5)
-    end
-    love.graphics.setColor(0.4, 0.8, 1)
-    for _, o in ipairs(orbs) do love.graphics.circle("fill", o.x, o.y, 3) end
-    love.graphics.setColor(0.9, 0.75, 0.3)
-    for _, d in ipairs(drops) do love.graphics.rectangle("fill", d.x - 4, d.y - 4, 8, 8) end
-    love.graphics.setColor(1, 0.9, 0.5)
-    for _, b in ipairs(bullets) do love.graphics.rectangle("fill", b.x - 1.5, b.y - 1.5, 3, 3) end
-    love.graphics.setColor(1, 0.5, 0.2)
-    for _, b in ipairs(ebullets) do love.graphics.rectangle("fill", b.x - 3, b.y - 3, 6, 6) end
+    love.graphics.setColor(1, 1, 1)
+    if r.chest then love.graphics.draw(sprites.chest, r.w / 2 - 6, r.h / 2 - 5, 0, 0.5, 0.5) end
+    if r.exit then love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5) end
+    for _, o in ipairs(orbs) do love.graphics.draw(sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5) end
+    for _, d in ipairs(drops) do love.graphics.draw(sprites["drop_" .. (itemTag[d.id] or "armor")], d.x - 4, d.y - 4, 0, 0.5, 0.5) end
+    for _, b in ipairs(bullets) do love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5) end
+    for _, b in ipairs(ebullets) do love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5) end
     for _, e in ipairs(enemies) do
         local qn = e.boss and "boss" or ("enemy_" .. (e.typ or "base"))
         local img = sprites[qn]
