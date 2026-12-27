@@ -594,7 +594,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "boss" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "boss", "floor_a", "floor_b", "wall" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     canvas = love.graphics.newCanvas(W, H)
@@ -652,8 +652,17 @@ function love.update(dt)
     check.count = check.count + 1
 end
 
-local function wallSeg(x, y, w, h)
-    love.graphics.rectangle("fill", x, y, w, h)
+local function wallSeg(x, y, w, h, plain)
+    if plain then love.graphics.rectangle("fill", x, y, w, h) return end
+    if h > w then
+        for py = 0, h - 1, 16 do
+            love.graphics.draw(sprites.wall, x, y + py, 0, 0.5, math.min(1, (h - py) / 16))
+        end
+    else
+        for px = 0, w - 1, 16 do
+            love.graphics.draw(sprites.wall, x + px, y, 0, math.min(1, (w - px) / 16), 0.5)
+        end
+    end
 end
 
 local function drawRoom()
@@ -666,28 +675,31 @@ local function drawRoom()
 
     love.graphics.setColor(0.12, 0.10, 0.14)
     love.graphics.rectangle("fill", 0, 0, r.w, r.h)
-    love.graphics.setColor(0.16, 0.14, 0.18)
-    for x = 16, r.w - 1, 16 do love.graphics.line(x, 0, x, r.h) end
-    for y = 16, r.h - 1, 16 do love.graphics.line(0, y, r.w, y) end
+    love.graphics.setColor(1, 1, 1)
+    for ty = 0, r.h / 16 - 1 do
+        for tx = 0, r.w / 16 - 1 do
+            love.graphics.draw((tx + ty) % 2 == 0 and sprites.floor_a or sprites.floor_b, tx * 16, ty * 16)
+        end
+    end
 
     -- walls with gaps at doors
-    love.graphics.setColor(0.25, 0.21, 0.26)
+    love.graphics.setColor(1, 1, 1)
     local half = 10
-    if r.doors.n then wallSeg(0, -4, r.w / 2 - half, 4) wallSeg(r.w / 2 + half, -4, r.w / 2 - half, 4)
-    else wallSeg(0, -4, r.w, 4) end
-    if r.doors.s then wallSeg(0, r.h, r.w / 2 - half, 4) wallSeg(r.w / 2 + half, r.h, r.w / 2 - half, 4)
-    else wallSeg(0, r.h, r.w, 4) end
-    if r.doors.w then wallSeg(-4, 0, 4, r.h / 2 - half) wallSeg(-4, r.h / 2 + half, 4, r.h / 2 - half)
-    else wallSeg(-4, 0, 4, r.h) end
-    if r.doors.e then wallSeg(r.w, 0, 4, r.h / 2 - half) wallSeg(r.w, r.h / 2 + half, 4, r.h / 2 - half)
-    else wallSeg(r.w, 0, 4, r.h) end
+    if r.doors.n then wallSeg(0, -8, r.w / 2 - half, 8) wallSeg(r.w / 2 + half, -8, r.w / 2 - half, 8)
+    else wallSeg(0, -8, r.w, 8) end
+    if r.doors.s then wallSeg(0, r.h, r.w / 2 - half, 8) wallSeg(r.w / 2 + half, r.h, r.w / 2 - half, 8)
+    else wallSeg(0, r.h, r.w, 8) end
+    if r.doors.w then wallSeg(-8, 0, 8, r.h / 2 - half) wallSeg(-8, r.h / 2 + half, 8, r.h / 2 - half)
+    else wallSeg(-8, 0, 8, r.h) end
+    if r.doors.e then wallSeg(r.w, 0, 8, r.h / 2 - half) wallSeg(r.w, r.h / 2 + half, 8, r.h / 2 - half)
+    else wallSeg(r.w, 0, 8, r.h) end
     -- locked doors
     if not r.cleared then
         love.graphics.setColor(0.5, 0.15, 0.15)
         for dname in pairs(r.doors) do
             local px, py = gen.GAPOUT[dname](r)
-            if dname == "n" or dname == "s" then wallSeg(px - half, py - 2, half * 2, 4)
-            else wallSeg(px - 2, py - half, 4, half * 2) end
+            if dname == "n" or dname == "s" then wallSeg(px - half, py - 2, half * 2, 4, true)
+            else wallSeg(px - 2, py - half, 4, half * 2, true) end
         end
     end
 
