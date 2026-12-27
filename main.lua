@@ -17,7 +17,7 @@ local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs, drops
+local player, bullets, enemies, orbs, drops, ebullets
 local time, dead, pending, levelup, victory
 
 local UPGRADES = {
@@ -48,6 +48,8 @@ local function enterRoom(r)
     r.enemies, r.orbs = enemies, orbs
     drops = r.drops or {}
     r.drops = drops
+    ebullets = r.ebullets or {}
+    r.ebullets = ebullets
     bullets = {}
     if not r.spawned then
         r.spawned = true
@@ -72,7 +74,9 @@ local function enterRoom(r)
                 enemies[#enemies + 1] = mkEnemy(x, y, typ)
             end
         elseif r.type == "boss" then
-            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30, speed = 32, dmg = 15 }
+            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30, speed = 32, dmg = 15,
+                           boss = true, maxhp = 50 + floor * 30, mode = "chase", t = 1.5,
+                           next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
             enemies[2] = mkEnemy(r.w - 20, 20)
             enemies[3] = mkEnemy(20, r.h - 20)
         end
@@ -237,6 +241,53 @@ local function doNova()
     end
 end
 
+-- boss state machine: chase -> telegraph (flash) -> ring or charge -> recover
+local function bossAI(e, r, dt)
+    e.phase = e.hp < e.maxhp * 0.33 and 3 or (e.hp < e.maxhp * 0.66 and 2 or 1)
+    e.t = e.t - dt
+    if e.mode == "chase" then
+        local a = math.atan2(player.y - e.y, player.x - e.x)
+        e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
+        if e.t <= 0 then
+            e.mode = "telegraph"
+            e.t = 0.6
+            e.atk = e.next
+            e.next = e.next == "ring" and "charge" or "ring"
+            local a2 = math.atan2(player.y - e.y, player.x - e.x)
+            e.tx, e.ty = math.cos(a2), math.sin(a2)
+        end
+    elseif e.mode == "telegraph" then
+        if e.t <= 0 then
+            if e.atk == "ring" then
+                local n = 6 + e.phase * 2
+                for i = 0, n - 1 do
+                    local a = i / n * 2 * math.pi
+                    ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 90, vy = math.sin(a) * 90, life = 3 }
+                end
+                e.mode = "recover"
+                e.t = 0.8
+            else
+                e.mode = "charge"
+                e.t = 0.35
+                e.vx, e.vy = e.tx * 260, e.ty * 260
+            end
+        end
+    elseif e.mode == "charge" then
+        e.x, e.y = e.x + e.vx * dt, e.y + e.vy * dt
+        if e.t <= 0 or e.x < e.r or e.x > r.w - e.r or e.y < e.r or e.y > r.h - e.r then
+            e.x = math.max(e.r, math.min(r.w - e.r, e.x))
+            e.y = math.max(e.r, math.min(r.h - e.r, e.y))
+            e.mode = "recover"
+            e.t = 0.8
+        end
+    elseif e.mode == "recover" then
+        if e.t <= 0 then
+            e.mode = "chase"
+            e.t = ({ [1] = 2.5, [2] = 2.0, [3] = 1.4 })[e.phase]
+        end
+    end
+end
+
 local function step(dt)
     if dead or levelup or victory then return end
     local r = cur
@@ -312,6 +363,21 @@ local function step(dt)
         if gone then table.remove(bullets, i) end
     end
 
+    -- boss bullets
+    for i = #ebullets, 1, -1 do
+        local b = ebullets[i]
+        b.x, b.y = b.x + b.vx * dt, b.y + b.vy * dt
+        b.life = b.life - dt
+        local gone = b.life <= 0 or b.x < 0 or b.x > r.w or b.y < 0 or b.y > r.h
+        if not gone and player.invuln <= 0 and dist2(b, player) < (4 + player.r) ^ 2 then
+            player.hp = player.hp - 10 * player.armorMult
+            player.invuln = 0.6
+            if player.hp <= 0 then dead = true end
+            gone = true
+        end
+        if gone then table.remove(ebullets, i) end
+    end
+
     -- enemies burn, chase and touch
     for i = #enemies, 1, -1 do
         local e = enemies[i]
@@ -322,8 +388,12 @@ local function step(dt)
             if e.hp <= 0 then killEnemy(i) gone = true end
         end
         if not gone then
-            local a = math.atan2(player.y - e.y, player.x - e.x)
-            e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
+            if e.boss then
+                bossAI(e, r, dt)
+            else
+                local a = math.atan2(player.y - e.y, player.x - e.x)
+                e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
+            end
             if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
                 player.hp = player.hp - e.dmg * player.armorMult
                 player.invuln = 0.6
@@ -467,6 +537,26 @@ local function selftest()
     step(STEP)
     testInput = nil
     assert(cur ~= old, "door did not transition")
+    -- boss patterns: telegraph then ring, charge, and its bullets hurt the player
+    player.x, player.y = cur.w / 2, cur.h / 2
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    enemies[1] = { x = player.x + 40, y = player.y, r = 10, hp = 30, maxhp = 30, speed = 0, dmg = 15,
+                   boss = true, mode = "chase", t = 0, next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
+    for _ = 1, 40 do step(STEP) end
+    assert(#ebullets > 0, "boss ring did not fire")
+    for i = #ebullets, 1, -1 do table.remove(ebullets, i) end
+    player.invuln = 0
+    local hpB = player.hp
+    ebullets[1] = { x = player.x, y = player.y, vx = 0, vy = 0, life = 1 }
+    step(STEP)
+    assert(player.hp < hpB, "boss bullet did not damage player")
+    local seenCharge = false
+    enemies[1].mode, enemies[1].t, enemies[1].next = "chase", 0, "charge"
+    for _ = 1, 60 do
+        step(STEP)
+        if enemies[1] and enemies[1].mode == "charge" then seenCharge = true end
+    end
+    assert(seenCharge, "boss charge did not happen")
     -- contact damage kills the player (isolated from doors and exit)
     player.x, player.y = cur.w / 2, cur.h / 2
     cur.cleared, cur.exit = false, nil
@@ -497,6 +587,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
             check.shot = assert(args[i + 1], "missing screenshot filename")
         elseif a == "--selftest" then
             check.selftest = true
+        elseif a == "--bossshot" then
+            check.bossshot = true
         end
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
@@ -504,6 +596,17 @@ function love.load(args)  -- args: command-line arguments after the game folder
     canvas = love.graphics.newCanvas(W, H)
     reset()
     if check.selftest then selftest() end
+    if check.bossshot then
+        for _, r in ipairs(rooms) do
+            if r.type == "boss" then
+                enterRoom(r)
+                player.x, player.y = r.w / 2 - 60, r.h / 2
+                enemies[1].mode, enemies[1].t = "telegraph", 0.35
+                ebullets[1] = { x = r.w / 2 + 30, y = r.h / 2 - 30, vx = 0, vy = 0, life = 1 }
+                ebullets[2] = { x = r.w / 2 + 45, y = r.h / 2 - 5, vx = 0, vy = 0, life = 1 }
+            end
+        end
+    end
 end
 
 function love.keypressed(key)
@@ -595,10 +698,20 @@ local function drawRoom()
     for _, o in ipairs(orbs) do love.graphics.circle("fill", o.x, o.y, 2) end
     love.graphics.setColor(0.9, 0.75, 0.3)
     for _, d in ipairs(drops) do love.graphics.rectangle("fill", d.x - 3, d.y - 3, 6, 6) end
-    love.graphics.setColor(0.75, 0.2, 0.25)
-    for _, e in ipairs(enemies) do love.graphics.circle("fill", e.x, e.y, e.r) end
     love.graphics.setColor(1, 0.9, 0.5)
     for _, b in ipairs(bullets) do love.graphics.rectangle("fill", b.x - 1, b.y - 1, 2, 2) end
+    love.graphics.setColor(1, 0.5, 0.2)
+    for _, b in ipairs(ebullets) do love.graphics.rectangle("fill", b.x - 2, b.y - 2, 4, 4) end
+    for _, e in ipairs(enemies) do
+        if e.boss and e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
+            love.graphics.setColor(1, 1, 1)
+        elseif e.boss and e.mode == "charge" then
+            love.graphics.setColor(1, 0.5, 0.2)
+        else
+            love.graphics.setColor(0.75, 0.2, 0.25)
+        end
+        love.graphics.circle("fill", e.x, e.y, e.r)
+    end
     if player.dashT > 0 then love.graphics.setColor(1, 1, 1) else love.graphics.setColor(1, 0.72, 0.3) end
     love.graphics.circle("fill", player.x, player.y, player.r)
     if player.novaFlash > 0 then
