@@ -64,7 +64,9 @@ local function enterRoom(r)
             end
             for k = 1, r.count do
                 local typ = "base"
-                if k % 4 == 0 then typ = "runner" elseif k % 5 == 0 then typ = "tank" end
+                if k % 4 == 0 then typ = "runner" elseif k % 5 == 0 then typ = "tank"
+            elseif k % 6 == 0 then typ = "spitter" elseif k % 7 == 0 then typ = "charger"
+            elseif k % 8 == 0 then typ = "splitter" end
                 local x, y = 12, 12
                 for _ = 1, 10 do  -- not on the entry point, not at room centre
                     x, y = love.math.random(12, r.w - 12), love.math.random(12, r.h - 12)
@@ -211,6 +213,13 @@ local function killEnemy(j)
     runKills = runKills + 1
     sfx.kill:play()
     orbs[#orbs + 1] = { x = e.x, y = e.y }
+    if e.typ == "splitter" then
+        for k = 1, 2 do
+            local m = mkEnemy(e.x + (k * 8 - 12), e.y, "base")
+            m.hp, m.r = 6, 4
+            enemies[#enemies + 1] = m
+        end
+    end
     if love.math.random(100) <= 8 then
         local id = randomItem()
         if id then drops[#drops + 1] = { x = e.x, y = e.y, id = id } end
@@ -426,7 +435,7 @@ local function step(dt)
         b.life = b.life - dt
         local gone = b.life <= 0 or b.x < 0 or b.x > r.w or b.y < 0 or b.y > r.h
         if not gone and player.invuln <= 0 and dist2(b, player) < (4 + player.r) ^ 2 then
-            player.hp = player.hp - 10 * player.armorMult
+            player.hp = player.hp - (b.dmg or 10) * player.armorMult
             sfx.hurt:play()
             player.invuln = 0.6
             if player.hp <= 0 then dead = true end
@@ -449,7 +458,37 @@ local function step(dt)
                 bossAI(e, r, dt)
             else
                 local a = math.atan2(player.y - e.y, player.x - e.x)
-                e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
+                if e.typ == "spitter" then
+                    local d = math.sqrt(dist2(e, player))
+                    local dir = d > 70 and 1 or (d < 50 and -1 or 0)
+                    e.x = e.x + math.cos(a) * e.speed * dir * dt
+                    e.y = e.y + math.sin(a) * e.speed * dir * dt
+                    e.shootCd = (e.shootCd or 1.2) - dt
+                    if e.shootCd <= 0 and d < 120 then
+                        e.shootCd = 1.6
+                        ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 100, vy = math.sin(a) * 100, life = 2, dmg = e.dmg }
+                    end
+                elseif e.typ == "charger" then
+                    e.t = (e.t or 0) - dt
+                    if e.mode == "charge" then
+                        e.x, e.y = e.x + e.vx * dt, e.y + e.vy * dt
+                        if e.t <= 0 or e.x < 8 or e.x > r.w - 8 or e.y < 8 or e.y > r.h - 8 then
+                            e.mode, e.t = nil, 0
+                        end
+                    elseif e.mode == "telegraph" then
+                        if e.t <= 0 then
+                            local la = math.atan2(player.y - e.y, player.x - e.x)
+                            e.mode, e.vx, e.vy, e.t = "charge", math.cos(la) * 260, math.sin(la) * 260, 0.45
+                        end
+                    else
+                        e.x = e.x + math.cos(a) * e.speed * dt
+                        e.y = e.y + math.sin(a) * e.speed * dt
+                        if e.t <= 0 then e.mode, e.t = "telegraph", 0.4 end
+                    end
+                else
+                    e.x = e.x + math.cos(a) * e.speed * dt
+                    e.y = e.y + math.sin(a) * e.speed * dt
+                end
             end
             if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
                 player.hp = player.hp - e.dmg * player.armorMult
@@ -632,6 +671,7 @@ local function selftest()
     for i = #enemies, 1, -1 do enemies[i] = nil end
     enemies[1] = { x = player.x + 40, y = player.y, r = 10, hp = 30, maxhp = 30, speed = 0, dmg = 15,
                    boss = true, mode = "chase", t = 0, next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
+    player.hp = 999  -- survivre aux tests du boss quel que soit le seed
     for _ = 1, 40 do step(STEP) end
     assert(#ebullets > 0, "boss ring did not fire")
     for i = #ebullets, 1, -1 do table.remove(ebullets, i) end
@@ -642,7 +682,6 @@ local function selftest()
     assert(player.hp < hpB, "boss bullet did not damage player")
     local seenCharge = false
     enemies[1].mode, enemies[1].t, enemies[1].next = "chase", 0, "charge"
-    player.hp = 999  -- survivre au loop de charge quel que soit le seed
     for _ = 1, 60 do
         step(STEP)
         if enemies[1] and enemies[1].mode == "charge" then seenCharge = true end
@@ -661,6 +700,32 @@ local function selftest()
     player.novaCd = 0
     doNova()
     assert((enemies[1].burn or 0) > 0, "ember_storm: nova did not burn")
+    -- nouveaux types : spitter tire, charger télégraphe/charge, splitter se scinde
+    player.hp = 999
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    enemies[1] = mkEnemy(player.x + 100, player.y, "spitter")
+    enemies[1].hp = 999
+    local shot = false
+    for _ = 1, 150 do
+        step(STEP)
+        if #ebullets > 0 then shot = true end
+    end
+    assert(shot, "spitter did not shoot")
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #ebullets, 1, -1 do table.remove(ebullets, i) end
+    enemies[1] = mkEnemy(player.x + 40, player.y, "charger")
+    enemies[1].hp = 999
+    local seenTele, seenCh = false, false
+    for _ = 1, 120 do
+        step(STEP)
+        if enemies[1] and enemies[1].mode == "telegraph" then seenTele = true end
+        if enemies[1] and enemies[1].mode == "charge" then seenCh = true end
+    end
+    assert(seenTele and seenCh, "charger telegraph/charge did not happen")
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    enemies[1] = mkEnemy(player.x + 20, player.y, "splitter")
+    killEnemy(1)
+    assert(#enemies == 2, "splitter did not split")
     -- contact damage kills the player (isolated from doors and exit)
     player.x, player.y = cur.w / 2, cur.h / 2
     cur.cleared, cur.exit = false, nil
@@ -711,7 +776,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "boss", "floor_a", "floor_b", "wall" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "wall" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     -- SFX synthétisés au chargement (aucun fichier audio)
@@ -899,9 +964,9 @@ local function drawRoom()
     for _, b in ipairs(ebullets) do love.graphics.rectangle("fill", b.x - 2, b.y - 2, 4, 4) end
     for _, e in ipairs(enemies) do
         local img = e.boss and sprites.boss or sprites["enemy_" .. (e.typ or "base")]
-        if e.boss and e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
+        if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
             love.graphics.setColor(2.5, 2.5, 2.5)
-        elseif e.boss and e.mode == "charge" then
+        elseif e.mode == "charge" then
             love.graphics.setColor(1.6, 0.8, 0.5)
         else
             love.graphics.setColor(1, 1, 1)
