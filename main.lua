@@ -803,6 +803,10 @@ function love.load(args)  -- args: command-line arguments after the game folder
     fontMain = love.graphics.newFont(18)
     love.graphics.setFont(fontMain)
     metaLoad()
+    -- fenêtre au multiple entier le plus grand qui tient sur l'écran (pixel art net)
+    local dw, dh = love.window.getDesktopDimensions()
+    local ws = math.max(1, math.floor(math.min(dw / W, dh / H)))
+    love.window.setMode(W * ws, H * ws)
     canvas = love.graphics.newCanvas(W, H)
     reset()
     if check.selftest then selftest() end
