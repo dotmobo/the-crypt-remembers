@@ -1,15 +1,17 @@
--- Prototype technique (GDD phase 2) : arène + vagues, combat hybride (auto-attaque,
--- dash, compétence active), level-up par choix de 3, mort et rejouer.
--- Un seul fichier pour le prototype ; scindé en src/ à la phase 3 (docs/ARCHITECTURE.md).
+-- Prototype phase 3a (GDD) : donjon procédural en salles façon Isaac.
+-- Combat hybride et level-up par choix de 3 inchangés depuis la phase 2.
+-- Génération dans src/gen.lua ; le reste tient dans ce fichier jusqu'à la phase 3d.
 local STEP = 1 / 60
-local W, H = 320, 180      -- canvas (pixel art)
-local WW, WH = 640, 360    -- world (arena)
+local W, H = 320, 180      -- canvas (pixel art), une salle tient l'écran
+local MAXFLOOR = 3
+local gen = require("src.gen")
 
 local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
-local cam = { x = 0, y = 0, scale = 1 }
+local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
+local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs
-local time, spawnT, dead, pending, levelup
+local time, dead, pending, levelup, victory
 
 local UPGRADES = {
     { id = "dmg",  label = "Damage +1",            apply = function(p) p.dmg = p.dmg + 1 end },
@@ -25,30 +27,79 @@ local function dist2(a, b)
     return dx * dx + dy * dy
 end
 
+local function mkEnemy(x, y)
+    return { x = x, y = y, r = 5, hp = 3 + floor, speed = math.min(70, 38 + floor * 4), dmg = 8 }
+end
+
+local function enterRoom(r)
+    cur = r
+    r.entered = true
+    enemies, orbs = r.enemies or {}, r.orbs or {}
+    r.enemies, r.orbs = enemies, orbs
+    bullets = {}
+    if not r.spawned then
+        r.spawned = true
+        if r.type == "fight" then
+            local gaps = {}
+            for _, d in ipairs(gen.DIRS) do
+                local gx, gy = gen.GAP[d.n](r)
+                gaps[#gaps + 1] = { x = gx, y = gy }
+            end
+            for _ = 1, r.count do
+                local x, y = 12, 12
+                for _ = 1, 10 do  -- not on the entry point, not at room centre
+                    x, y = love.math.random(12, r.w - 12), love.math.random(12, r.h - 12)
+                    local ok = (x - r.w / 2) ^ 2 + (y - r.h / 2) ^ 2 > 1600
+                    for _, g in ipairs(gaps) do
+                        if (x - g.x) ^ 2 + (y - g.y) ^ 2 <= 576 then ok = false end
+                    end
+                    if ok then break end
+                end
+                enemies[#enemies + 1] = mkEnemy(x, y)
+            end
+        elseif r.type == "boss" then
+            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30, speed = 32, dmg = 15 }
+            enemies[2] = mkEnemy(r.w - 20, 20)
+            enemies[3] = mkEnemy(20, r.h - 20)
+        end
+    end
+    if #enemies == 0 then r.cleared = true end
+end
+
+local function neighbor(r, dname)
+    for _, d in ipairs(gen.DIRS) do
+        if d.n == dname then return rmap[(r.gx + d.dx) .. "," .. (r.gy + d.dy)] end
+    end
+end
+
+local function goRoom(dname)
+    local nr = neighbor(cur, dname)
+    if not nr or not cur.cleared then return end
+    enterRoom(nr)
+    player.x, player.y = gen.GAP[gen.OPP[dname]](nr)
+end
+
+local function newFloor()
+    rooms = gen.genFloor(floor, seed + floor)
+    rmap = {}
+    for _, r in ipairs(rooms) do rmap[r.gx .. "," .. r.gy] = r end
+    cur = rooms[1]
+    enterRoom(cur)
+    player.x, player.y = cur.w / 2, cur.h / 2
+end
+
 local function reset()
+    seed = love.math.random(1, 1000000000)
+    floor = 1
     player = {
-        x = WW / 2, y = WH / 2, r = 5, speed = 110, fx = 1, fy = 0,
+        x = 0, y = 0, r = 5, speed = 110, fx = 1, fy = 0,
         hp = 50, maxhp = 50, dmg = 2, fireRate = 0.5, fireCd = 0, invuln = 0,
         level = 1, xp = 0, xpNext = 5,
         dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, dashCdMax = 1.2,
         nova = false, novaCd = 0, novaCdMax = 5, novaFlash = 0,
     }
-    bullets, enemies, orbs = {}, {}, {}
-    time, spawnT, dead, pending, levelup = 0, 0.5, false, 0, nil
-end
-
-local function spawnEnemy()
-    local side = love.math.random(4)
-    local x, y
-    if side == 1 then x, y = love.math.random(WW), 8
-    elseif side == 2 then x, y = love.math.random(WW), WH - 8
-    elseif side == 3 then x, y = 8, love.math.random(WH)
-    else x, y = WW - 8, love.math.random(WH) end
-    enemies[#enemies + 1] = {
-        x = x, y = y, r = 5,
-        hp = 3 + math.floor(time / 20),
-        speed = math.min(70, 38 + time * 0.4),
-    }
+    time, dead, pending, levelup, victory = 0, false, 0, nil, false
+    newFloor()
 end
 
 local function killEnemy(j)
@@ -100,6 +151,7 @@ local function gainXp(n)
 end
 
 local function moveDir()
+    if testInput then return testInput[1], testInput[2] end
     local dx = (love.keyboard.isDown("d", "right") and 1 or 0)
              - (love.keyboard.isDown("a", "q", "left") and 1 or 0)
     local dy = (love.keyboard.isDown("s", "down") and 1 or 0)
@@ -108,7 +160,7 @@ local function moveDir()
 end
 
 local function doDash()
-    if dead or levelup or player.dashCd > 0 then return end
+    if dead or levelup or victory or player.dashCd > 0 then return end
     local dx, dy = moveDir()
     if dx == 0 and dy == 0 then dx, dy = player.fx, player.fy end
     local len = math.sqrt(dx * dx + dy * dy)
@@ -120,7 +172,7 @@ local function doDash()
 end
 
 local function doNova()
-    if dead or levelup or not player.nova or player.novaCd > 0 then return end
+    if dead or levelup or victory or not player.nova or player.novaCd > 0 then return end
     player.novaCd = player.novaCdMax
     player.novaFlash = 0.3
     for j = #enemies, 1, -1 do
@@ -132,7 +184,8 @@ local function doNova()
 end
 
 local function step(dt)
-    if dead or levelup then return end
+    if dead or levelup or victory then return end
+    local r = cur
     time = time + dt
     player.fireCd = player.fireCd - dt
     player.invuln = player.invuln - dt
@@ -143,15 +196,29 @@ local function step(dt)
     -- movement or dash
     if player.dashT > 0 then
         player.dashT = player.dashT - dt
-        player.x = math.max(player.r, math.min(WW - player.r, player.x + player.dashVx * dt))
-        player.y = math.max(player.r, math.min(WH - player.r, player.y + player.dashVy * dt))
+        player.x = math.max(player.r, math.min(r.w - player.r, player.x + player.dashVx * dt))
+        player.y = math.max(player.r, math.min(r.h - player.r, player.y + player.dashVy * dt))
     else
         local dx, dy = moveDir()
         if dx ~= 0 or dy ~= 0 then
             local len = math.sqrt(dx * dx + dy * dy)
-            player.x = math.max(player.r, math.min(WW - player.r, player.x + dx / len * player.speed * dt))
-            player.y = math.max(player.r, math.min(WH - player.r, player.y + dy / len * player.speed * dt))
+            player.x = math.max(player.r, math.min(r.w - player.r, player.x + dx / len * player.speed * dt))
+            player.y = math.max(player.r, math.min(r.h - player.r, player.y + dy / len * player.speed * dt))
             player.fx, player.fy = dx / len, dy / len
+        end
+    end
+
+    -- open door touched while pushing into it -> next room
+    if r.cleared then
+        local dx, dy = moveDir()
+        for dname in pairs(r.doors) do
+            local push = (dname == "w" and dx < 0) or (dname == "e" and dx > 0)
+                       or (dname == "n" and dy < 0) or (dname == "s" and dy > 0)
+            local px, py = gen.GAPOUT[dname](r)
+            if push and (player.x - px) ^ 2 + (player.y - py) ^ 2 < 49 then
+                goRoom(dname)
+                return
+            end
         end
     end
 
@@ -165,19 +232,12 @@ local function step(dt)
         if target then shootTowards(target.x, target.y) end
     end
 
-    -- spawn waves
-    spawnT = spawnT - dt
-    if spawnT <= 0 and #enemies < 60 then
-        spawnEnemy()
-        spawnT = math.max(0.35, 1.5 - time * 0.02)
-    end
-
     -- bullets
     for i = #bullets, 1, -1 do
         local b = bullets[i]
         b.x, b.y = b.x + b.vx * dt, b.y + b.vy * dt
         b.life = b.life - dt
-        local gone = b.life <= 0 or b.x < 0 or b.x > WW or b.y < 0 or b.y > WH
+        local gone = b.life <= 0 or b.x < 0 or b.x > r.w or b.y < 0 or b.y > r.h
         if not gone then
             for j = #enemies, 1, -1 do
                 local e = enemies[j]
@@ -198,10 +258,26 @@ local function step(dt)
         local a = math.atan2(player.y - e.y, player.x - e.x)
         e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
         if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
-            player.hp = player.hp - 8
+            player.hp = player.hp - e.dmg
             player.invuln = 0.6
             if player.hp <= 0 then dead = true end
         end
+    end
+
+    -- room cleared -> doors open, boss room opens the exit
+    if #enemies == 0 and not r.cleared then
+        r.cleared = true
+        if r.type == "boss" then r.exit = { x = r.w / 2, y = r.h / 2 } end
+    end
+
+    -- treasure chest
+    if r.chest and dist2(player, { x = r.w / 2, y = r.h / 2 }) < 100 then
+        r.chest = false
+        local pool = {}
+        for _, u in ipairs(UPGRADES) do
+            if u.id ~= "nova" or player.nova then pool[#pool + 1] = u end
+        end
+        pool[love.math.random(#pool)].apply(player)
     end
 
     -- xp orbs
@@ -211,13 +287,30 @@ local function step(dt)
             gainXp(1)
         end
     end
+
+    -- floor exit
+    if r.exit and dist2(player, r.exit) < 64 then
+        if floor >= MAXFLOOR then victory = true
+        else floor = floor + 1 newFloor() end
+    end
 end
 
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
 local function selftest()
-    spawnT = 999  -- no wave spawns during the test
+    -- floor gen: reproducible with the same seed, connected, right special rooms
+    local f = gen.genFloor(1, 42)
+    local f2 = gen.genFloor(1, 42)
+    assert(#f == #f2, "gen not reproducible")
+    for i = 1, #f do
+        assert(f[i].gx == f2[i].gx and f[i].gy == f2[i].gy, "gen not reproducible")
+    end
+    assert(gen.reachable(f) == #f, "floor not connected")
+    local types = {}
+    for _, r in ipairs(f) do types[r.type] = (types[r.type] or 0) + 1 end
+    assert(types.start == 1 and types.boss == 1 and types.treasure == 1, "missing special rooms")
+
     -- auto-attack kills an enemy in range and drops an orb
-    enemies[1] = { x = player.x + 40, y = player.y, r = 5, hp = 2, speed = 0 }
+    enemies[1] = { x = player.x + 40, y = player.y, r = 5, hp = 2, speed = 0, dmg = 8 }
     for _ = 1, 60 do step(STEP) end
     assert(#enemies == 0 and #orbs == 1, "auto-attack did not kill")
     -- the orb levels up and opens the choice of 3
@@ -240,14 +333,55 @@ local function selftest()
         while levelup do pickUpgrade(1) end
     end
     assert(player.nova, "level 3 did not unlock nova")
-    enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 3, speed = 0 }
+    enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 3, speed = 0, dmg = 8 }
     player.novaCd = 0
     doNova()
     assert(#enemies == 0, "nova did not kill")
-    -- contact damage kills the player
+    -- treasure chest gives an upgrade
+    local tre = nil
+    for _, r in ipairs(rooms) do if r.type == "treasure" then tre = r end end
+    enterRoom(tre)
+    player.x, player.y = tre.w / 2, tre.h / 2
+    local before = { dmg = player.dmg, maxhp = player.maxhp, speed = player.speed,
+                     dashCdMax = player.dashCdMax, novaCdMax = player.novaCdMax, fireRate = player.fireRate }
+    local function changed()
+        for k, v in pairs(before) do if player[k] ~= v then return true end end
+        return false
+    end
+    step(STEP)
+    assert(not tre.chest, "chest did not open")
+    assert(changed(), "chest gave nothing")
+    -- boss room: killing everything opens the exit, which advances the floor
+    local boss = nil
+    for _, r in ipairs(rooms) do if r.type == "boss" then boss = r end end
+    enterRoom(boss)
+    player.x, player.y = boss.w / 2, boss.h / 2
+    assert(#enemies == 3, "boss room did not spawn")
+    for _ = 1, 3 do killEnemy(#enemies) end
+    step(STEP)
+    assert(boss.cleared and boss.exit, "boss room did not open the exit")
+    player.x, player.y = boss.exit.x, boss.exit.y
+    step(STEP)
+    assert(floor == 2, "exit did not advance the floor")
+    while levelup do pickUpgrade(1) end  -- boss orbs may have levelled us up
+    -- walking into an open door changes room (push toward the door, like a player)
+    local old = cur
+    local dname = nil
+    for dn in pairs(old.doors) do dname = dn break end
+    local push = ({ w = { -1, 0 }, e = { 1, 0 }, n = { 0, -1 }, s = { 0, 1 } })[dname]
+    player.x, player.y = gen.GAP[dname](old)
+    player.dashT = 0  -- leftover dash would carry us past the gap before the check
+    testInput = push
+    step(STEP)
+    testInput = nil
+    assert(cur ~= old, "door did not transition")
+    -- contact damage kills the player (isolated from doors and exit)
+    player.x, player.y = cur.w / 2, cur.h / 2
+    cur.cleared, cur.exit = false, nil
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    enemies[1] = { x = player.x, y = player.y, r = 5, hp = 100, speed = 0, dmg = 8 }
     player.hp = 1
     player.invuln = 0
-    enemies[1] = { x = player.x, y = player.y, r = 5, hp = 100, speed = 0 }
     step(STEP)
     assert(dead, "contact damage did not kill")
     print("SELFTEST OK")
@@ -281,7 +415,7 @@ function love.keypressed(key)
         return
     end
     if key == "space" then doDash() return end
-    if key == "r" and dead then reset() end
+    if key == "r" and (dead or victory) then reset() end
 end
 
 function love.mousepressed(_, _, button)
@@ -290,9 +424,9 @@ end
 
 function love.update(dt)
     if check.frames == check.count then
-        print(("RUN OK frames=%d dead=%s level=%d enemies=%d save=%s")
-            :format(check.count, tostring(dead), player.level, #enemies,
-                    love.filesystem.getSaveDirectory()))
+        print(("RUN OK frames=%d dead=%s victory=%s floor=%d/%d level=%d save=%s")
+            :format(check.count, tostring(dead), tostring(victory), floor, MAXFLOOR,
+                    player.level, love.filesystem.getSaveDirectory()))
         love.event.quit(0)
         return
     end
@@ -305,20 +439,52 @@ function love.update(dt)
     check.count = check.count + 1
 end
 
-function love.draw()
-    -- camera follows player, clamped to world
-    cam.x = math.max(0, math.min(WW - W, player.x - W / 2))
-    cam.y = math.max(0, math.min(WH - H, player.y - H / 2))
+local function wallSeg(x, y, w, h)
+    love.graphics.rectangle("fill", x, y, w, h)
+end
 
+local function drawRoom()
+    local r = cur
+    local ox, oy = math.floor((W - r.w) / 2), math.floor((H - r.h) / 2)
     love.graphics.setCanvas(canvas)
-    love.graphics.clear(0.07, 0.06, 0.09)
+    love.graphics.clear(0.04, 0.03, 0.05)
     love.graphics.push()
-    love.graphics.translate(-math.floor(cam.x), -math.floor(cam.y))
+    love.graphics.translate(ox, oy)
 
-    love.graphics.setColor(0.13, 0.11, 0.16)
-    for x = 0, WW, 32 do love.graphics.line(x, 0, x, WH) end
-    for y = 0, WH, 32 do love.graphics.line(0, y, WW, y) end
+    love.graphics.setColor(0.12, 0.10, 0.14)
+    love.graphics.rectangle("fill", 0, 0, r.w, r.h)
+    love.graphics.setColor(0.16, 0.14, 0.18)
+    for x = 16, r.w - 1, 16 do love.graphics.line(x, 0, x, r.h) end
+    for y = 16, r.h - 1, 16 do love.graphics.line(0, y, r.w, y) end
 
+    -- walls with gaps at doors
+    love.graphics.setColor(0.25, 0.21, 0.26)
+    local half = 10
+    if r.doors.n then wallSeg(0, -4, r.w / 2 - half, 4) wallSeg(r.w / 2 + half, -4, r.w / 2 - half, 4)
+    else wallSeg(0, -4, r.w, 4) end
+    if r.doors.s then wallSeg(0, r.h, r.w / 2 - half, 4) wallSeg(r.w / 2 + half, r.h, r.w / 2 - half, 4)
+    else wallSeg(0, r.h, r.w, 4) end
+    if r.doors.w then wallSeg(-4, 0, 4, r.h / 2 - half) wallSeg(-4, r.h / 2 + half, 4, r.h / 2 - half)
+    else wallSeg(-4, 0, 4, r.h) end
+    if r.doors.e then wallSeg(r.w, 0, 4, r.h / 2 - half) wallSeg(r.w, r.h / 2 + half, 4, r.h / 2 - half)
+    else wallSeg(r.w, 0, 4, r.h) end
+    -- locked doors
+    if not r.cleared then
+        love.graphics.setColor(0.5, 0.15, 0.15)
+        for dname in pairs(r.doors) do
+            local px, py = gen.GAPOUT[dname](r)
+            if dname == "n" or dname == "s" then wallSeg(px - half, py - 2, half * 2, 4)
+            else wallSeg(px - 2, py - half, 4, half * 2) end
+        end
+    end
+
+    -- entities
+    love.graphics.setColor(0.9, 0.75, 0.3)
+    if r.chest then love.graphics.rectangle("fill", r.w / 2 - 6, r.h / 2 - 5, 12, 10) end
+    if r.exit then
+        love.graphics.setColor(0.5, 0.9, 0.5)
+        love.graphics.circle("fill", r.exit.x, r.exit.y, 5)
+    end
     love.graphics.setColor(0.4, 0.8, 1)
     for _, o in ipairs(orbs) do love.graphics.circle("fill", o.x, o.y, 2) end
     love.graphics.setColor(0.75, 0.2, 0.25)
@@ -343,8 +509,13 @@ function love.draw()
     love.graphics.rectangle("fill", 6, 6, 60 * math.max(0, player.hp / player.maxhp), 4)
     love.graphics.setColor(0.3, 0.6, 1)
     love.graphics.rectangle("fill", 6, 12, 60 * player.xp / player.xpNext, 3)
-    love.graphics.print(("Lv %d  %d:%02d"):format(player.level,
+    love.graphics.print(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
         math.floor(time / 60), math.floor(time % 60)), 70, 4)
+    -- minimap: current room white, visited grey, unknown dark
+    for _, rm in ipairs(rooms) do
+        love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
+        love.graphics.rectangle("fill", W - 10 - (rm.gx + 3) * 5, 6 + (rm.gy + 3) * 5, 4, 4)
+    end
     love.graphics.setColor(1, 1, 1, 0.55)
     love.graphics.print(("Dash %s | Nova %s"):format(
         player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
@@ -363,22 +534,24 @@ function love.draw()
         end
     end
 
-    if dead then
+    if dead or victory then
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(0.9, 0.9, 0.9)
-        love.graphics.printf("YOU DIED", 0, H / 2 - 14, W, "center")
-        love.graphics.printf(("Survived %d:%02d  -  Level %d"):format(
-            math.floor(time / 60), math.floor(time % 60), player.level), 0, H / 2 - 2, W, "center")
+        love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 14, W, "center")
+        love.graphics.printf(("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
+            math.floor(time / 60), math.floor(time % 60), player.level, floor, MAXFLOOR),
+            0, H / 2 - 2, W, "center")
         love.graphics.printf("R: retry", 0, H / 2 + 10, W, "center")
     end
     love.graphics.setCanvas()
 
     local w, h = love.graphics.getDimensions()
     local s = math.max(1, math.floor(math.min(w / W, h / H)))  -- integer scale only
-    cam.scale = s
     love.graphics.draw(canvas, math.floor((w - W * s) / 2), math.floor((h - H * s) / 2), 0, s, s)
     if check.frames == check.count and check.shot then
         love.graphics.captureScreenshot(check.shot)
     end
 end
+
+love.draw = drawRoom
