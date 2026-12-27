@@ -284,7 +284,7 @@ local function killEnemy(j)
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     puff(e.x, e.y, 12, P_BLOOD, 80, 0.45)
     puff(e.x, e.y, 5, P_BLOODD, 60, 0.5)
-    doShake(e.boss and 8 or 5, e.boss and 0.3 or 0.15)
+    if e.boss then doShake(8, 0.3) end  -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
     if e.typ == "splitter" then
         for k = 1, 2 do
