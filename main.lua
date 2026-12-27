@@ -925,7 +925,8 @@ local function drawRoom()
     for ty = 0, r.h / 16 - 1 do
         for tx = 0, r.w / 16 - 1 do
             local fimg = (tx + ty) % 2 == 0 and sprites.floor_a or sprites.floor_b
-            love.graphics.draw(fimg, tx * 16, ty * 16, 0, fimg:getWidth() / 16, fimg:getWidth() / 16)
+            local fs = 16 / fimg:getWidth()
+            love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
         end
     end
 
@@ -974,12 +975,12 @@ local function drawRoom()
         else
             love.graphics.setColor(1, 1, 1)
         end
-        local s = img:getWidth() / 16
+        local s = 16 / img:getWidth()
         love.graphics.draw(img, math.floor(e.x - img:getWidth() * s / 2), math.floor(e.y - img:getHeight() * s / 2), 0, s, s)
     end
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
-    local ps = sprites.player:getWidth() / 16
-    love.graphics.draw(sprites.player, math.floor(player.x - 8 * ps), math.floor(player.y - 8 * ps), 0, ps, ps)
+    local ps = 16 / sprites.player:getWidth()
+    love.graphics.draw(sprites.player, math.floor(player.x - 8), math.floor(player.y - 8), 0, ps, ps)
     if player.novaFlash > 0 then
         love.graphics.setColor(0.6, 0.8, 1, player.novaFlash / 0.3 * 0.6)
         love.graphics.circle("line", player.x, player.y, 45)
