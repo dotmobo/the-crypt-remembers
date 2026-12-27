@@ -10,6 +10,9 @@ local ITEMS, SYNERGIES = di.items, di.synergies
 local EDATA = require("data.enemies")
 local TAGCOL = { fire = { 0.95, 0.45, 0.2 }, spectral = { 0.55, 0.8, 1 }, armor = { 0.6, 0.6, 0.7 } }
 
+-- minimap: east must be right, south must be down (screen space)
+local function mapPos(rm) return W - 46 + (rm.gx + 3) * 5, 6 + (rm.gy + 3) * 5 end
+
 local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
@@ -473,6 +476,13 @@ local function selftest()
     player.invuln = 0
     step(STEP)
     assert(dead, "contact damage did not kill")
+    -- minimap orientation: east right, south down
+    local westX = mapPos({ gx = -1, gy = 0 })
+    local eastX = mapPos({ gx = 1, gy = 0 })
+    local _, southY = mapPos({ gx = 0, gy = 1 })
+    local _, northY = mapPos({ gx = 0, gy = -1 })
+    assert(eastX > westX, "minimap east is not right")
+    assert(southY > northY, "minimap south is not down")
     print("SELFTEST OK")
     reset()
 end
@@ -620,7 +630,8 @@ local function drawRoom()
     -- minimap: current room white, visited grey, unknown dark
     for _, rm in ipairs(rooms) do
         love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
-        love.graphics.rectangle("fill", W - 10 - (rm.gx + 3) * 5, 6 + (rm.gy + 3) * 5, 4, 4)
+        local mx, my = mapPos(rm)
+        love.graphics.rectangle("fill", mx, my, 4, 4)
     end
     love.graphics.setColor(1, 1, 1, 0.55)
     love.graphics.print(("Dash %s | Nova %s"):format(
