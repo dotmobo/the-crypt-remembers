@@ -1,0 +1,46 @@
+# Décisions de préproduction (phase 1)
+
+Répond au §17 du GDD. Statut : **[VALIDÉ]** = decision humaine actée ; **[PROPOSÉ]** = défaut proposé, à valider à la relecture de ce document.
+
+## Gameplay
+
+- **Combat : hybride [VALIDÉ]** — attaques automatiques sur l'ennemi le plus proche à portée, dash manuel avec invulnérabilité brève, compétences actives sur touches débloquables.
+- **Perspective : vue de dessus, caméra suit le personnage [PROPOSÉ]** — cohérent avec des salles façon Isaac.
+- **Structure de run : [VALIDÉ]** — 3 à 5 étages, un boss en fin de run, mort = la run repart de zéro.
+- **Durée moyenne d'une run : [VALIDÉ]** — 20 à 30 minutes.
+
+## Progression
+
+- **Level-up en run : [VALIDÉ]** — choix de 3 améliorations proposées à chaque niveau (façon Vampire Survivors). C'est le moteur des synergies.
+- **Méta-progression : [VALIDÉ]** — monnaie méta gagnée pendant la run et conservée à la mort ; déblocage d'objets, de persos et de passifs. Pas de gonflement de stats permanent (préserve l'exigence).
+- **Règles de mort : [VALIDÉ]** — perte totale de l'équipement et du niveau de run ; la monnaie méta de la run est encaissée.
+- **Classes : [PROPOSÉ]** — une seule classe au départ (le prototype), les suivantes déblocables en méta comme des loadouts (arme et compétence de départ différentes).
+- **Caractéristiques RPG : [PROPOSÉ]** — pas de fiche Force/Dex/Int/Vit à distribuer en v1 ; les stats dérivent des équipements et des améliorations choisies. La fiche RPG n'arrive que si elle apporte quelque chose.
+- **Loot permanent : [PROPOSÉ]** — v1 : monnaie méta + pool de déblocages. Les « uniques conservés entre les runs » (GDD §7.4) restent pour les phases 4-5.
+
+## Génération
+
+- **Structure des donjons : [VALIDÉ]** — salles rectangulaires reliées par couloirs, placées procéduralement à partir de templates (façon Isaac).
+- **Salles spéciales : [PROPOSÉ]** — au slice : salle de trésor, sanctuaire (soin limité), salle de boss. Événements aléatoires plus tard.
+- **Biomes : [PROPOSÉ]** — deux biomes au slice (palette + ennemis changés), pas plus.
+- **Progression de difficulté : [PROPOSÉ]** — par étage (PV, dégâts et nombre d'ennemis) + montée en intensité dans l'étage ; le boss verrouille l'étage suivant.
+
+## Contenu (périmètre du slice, pas du jeu final)
+
+- **Ennemis : [PROPOSÉ]** — 8 à 10 types au slice.
+- **Boss : [PROPOSÉ]** — 1 par biome, donc 2 au slice.
+- **Objets : [PROPOSÉ]** — 40 à 60 objets au slice. Les « centaines » sont une ambition de production, pas une cible de v1.
+- **Synergies : [PROPOSÉ]** — système par tags : les objets octroient des tags (« brûlant », « spectre »…), les synergies sont des effets conditionnels sur tags dans une table de données. Données séparées de la logique (GDD §16.9).
+- **Narration : [PROPOSÉ]** — fragments cryptiques environnementaux (notes, inscriptions) au slice ; pas de système de dialogues. Le twist du GDD §4.4 reste ouvert tant que le scénario n'est pas écrit.
+
+## Technique
+
+- **Moteur : [VALIDÉ]** — LÖVE 11.5. Risque connu : pas d'API Steam officielle.
+- **Intégration Steam : [PROPOSÉ]** — spike tôt (phase 2-3) pour valider un bridge communautaire sur Linux et Windows ; intégration complète en phase 7.
+- **Sauvegardes : [PROPOSÉ]** — un seul fichier JSON dans le dossier de sauvegarde LÖVE (méta-progression + réglages). L'état d'une run n'est jamais sauvegardé (roguelite).
+- **Leaderboard : [PROPOSÉ]** — reporté en phase 7, hors périmètre de développement courant.
+- **Architecture : voir `ARCHITECTURE.md`.**
+
+## Commercial
+
+Positionnement, prix, date de sortie : reportés, non bloquants pour le développement. À traiter avant la phase 7.
