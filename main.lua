@@ -457,6 +457,11 @@ local function step(dt)
     -- enemies burn, chase and touch
     for i = #enemies, 1, -1 do
         local e = enemies[i]
+        -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
+        e.animT = (e.animT or 0) + dt
+        if e.mode == "charge" or e.mode == "telegraph" then e.animF = 4
+        elseif e.mode == "chase" then e.animF = 2 + math.floor(e.animT / 0.15) % 2
+        else e.animF = math.floor(e.animT * 2) % 2 end
         local gone = false
         if e.burn and e.burn > 0 then
             e.burn = e.burn - dt
@@ -565,6 +570,7 @@ end
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
 local function selftest()
     assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
+    assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320, "sheets ennemis 5 frames")
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
     local f2 = gen.genFloor(1, 42)
@@ -794,6 +800,15 @@ function love.load(args)  -- args: command-line arguments after the game folder
     for i = 0, 7 do
         sprites.playerQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player:getWidth(), sprites.player:getHeight())
     end
+    sprites.q = {}
+    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss" }) do
+        local img = sprites[n]
+        sprites.q[n] = {}
+        local fw = img:getWidth() / 5
+        for i = 0, 4 do
+            sprites.q[n][i + 1] = love.graphics.newQuad(i * fw, 0, fw, img:getHeight(), img:getWidth(), img:getHeight())
+        end
+    end
     -- SFX synthétisés au chargement (aucun fichier audio)
     local function synth(fn, dur)
         local rate = 22050
@@ -987,7 +1002,8 @@ local function drawRoom()
     love.graphics.setColor(1, 0.5, 0.2)
     for _, b in ipairs(ebullets) do love.graphics.rectangle("fill", b.x - 3, b.y - 3, 6, 6) end
     for _, e in ipairs(enemies) do
-        local img = e.boss and sprites.boss or sprites["enemy_" .. (e.typ or "base")]
+        local qn = e.boss and "boss" or ("enemy_" .. (e.typ or "base"))
+        local img = sprites[qn]
         if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
             love.graphics.setColor(2.5, 2.5, 2.5)
         elseif e.mode == "charge" then
@@ -996,8 +1012,8 @@ local function drawRoom()
             love.graphics.setColor(1, 1, 1)
         end
         local fw = e.boss and 32 or 24
-        local s = fw / img:getWidth()
-        love.graphics.draw(img, math.floor(e.x - img:getWidth() * s / 2), math.floor(e.y - img:getHeight() * s / 2), 0, s, s)
+        local s = fw / img:getHeight()
+        love.graphics.draw(img, sprites.q[qn][(e.animF or 0) + 1], math.floor(e.x - fw / 2), math.floor(e.y - fw / 2), 0, s, s)
     end
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
     local ps = 24 / sprites.player:getHeight()
