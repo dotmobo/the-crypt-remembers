@@ -4,7 +4,8 @@ Répond au §17 du GDD. Statut : **[VALIDÉ]** = decision humaine actée ; **[PR
 
 ## Gameplay
 
-- **Combat : hybride [VALIDÉ]** — attaques automatiques sur l'ennemi le plus proche à portée, dash manuel avec invulnérabilité brève, compétences actives sur touches débloquables.
+- **Contrôle : hybride [VALIDÉ]** — attaques automatiques sur l'ennemi le plus proche à portée, dash manuel avec invulnérabilité brève, compétences actives sur touches débloquables.
+- **Répartition souris/clavier : [VALIDÉ]** — clavier pour tout : mouvement, dash Espace, sorts sur E, choix au clavier 1-3 ; souris réservée à l'UI (clic sur les lignes de choix de level-up, menus futurs). Pas de visée souris : l'attaque reste automatique.
 - **Perspective : vue de dessus, caméra suit le personnage [PROPOSÉ]** — cohérent avec des salles façon Isaac.
 - **Structure de run : [VALIDÉ]** — 3 à 5 étages, un boss en fin de run, mort = la run repart de zéro.
 - **Durée moyenne d'une run : [VALIDÉ]** — 20 à 30 minutes.

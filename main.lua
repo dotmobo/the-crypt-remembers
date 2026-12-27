@@ -415,11 +415,18 @@ function love.keypressed(key)
         return
     end
     if key == "space" then doDash() return end
+    if key == "e" then doNova() return end
     if key == "r" and (dead or victory) then reset() end
 end
 
-function love.mousepressed(_, _, button)
-    if button == 1 then doNova() end
+local view  -- écran -> canvas, mis à jour au draw pour cliquer dans l'UI
+
+function love.mousepressed(x, y, button)
+    if button ~= 1 or not levelup or not view then return end
+    local my = (y - view.y) / view.scale
+    for i = 1, 3 do
+        if my >= 74 + i * 14 - 7 and my <= 74 + i * 14 + 7 then pickUpgrade(i) end
+    end
 end
 
 function love.update(dt)
@@ -521,7 +528,7 @@ local function drawRoom()
         player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
         player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 6, H - 12)
     if time < 8 then
-        love.graphics.print("ZQSD/WASD: move | SPACE: dash | CLICK: nova", 6, H - 20)
+        love.graphics.print("ZQSD/WASD: move | SPACE: dash | E: nova", 6, H - 20)
     end
 
     if levelup then
@@ -532,6 +539,8 @@ local function drawRoom()
         for i, o in ipairs(levelup.opts) do
             love.graphics.printf(("%d) %s"):format(i, o.label), 40, 74 + i * 14, W - 80, "center")
         end
+        love.graphics.setColor(1, 1, 1, 0.55)
+        love.graphics.printf("1-3 or click", 0, 132, W, "center")
     end
 
     if dead or victory then
@@ -548,7 +557,9 @@ local function drawRoom()
 
     local w, h = love.graphics.getDimensions()
     local s = math.max(1, math.floor(math.min(w / W, h / H)))  -- integer scale only
-    love.graphics.draw(canvas, math.floor((w - W * s) / 2), math.floor((h - H * s) / 2), 0, s, s)
+    local ox, oy = math.floor((w - W * s) / 2), math.floor((h - H * s) / 2)
+    view = { scale = s, y = oy }
+    love.graphics.draw(canvas, ox, oy, 0, s, s)
     if check.frames == check.count and check.shot then
         love.graphics.captureScreenshot(check.shot)
     end
