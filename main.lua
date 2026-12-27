@@ -31,6 +31,25 @@ local UPGRADES = {
 -- stats de base du joueur ; toute autre valeur dérive de recalcStats (phase 4b)
 local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2, novaCdMax = 5 }
 
+-- Méta : monnaie (âmes) + améliorations permanentes achetées entre les runs.
+-- Les rangs sont appliqués par recalcStats() aux stats de base (seul écrivain).
+local meta = { souls = 0, upg = {} }
+local META_UPG = {
+    { id = "vit", name = "VITALITY",  max = 3, base = 50, desc = "+5 MAX HP",     apply = function(p) p.maxhp = p.maxhp + 5 end },
+    { id = "str", name = "STRENGTH",  max = 3, base = 80, desc = "+1 DAMAGE",     apply = function(p) p.dmg = p.dmg + 1 end },
+    { id = "spi", name = "SWIFTNESS", max = 3, base = 60, desc = "-0.1s DASH CD", apply = function(p) p.dashCdMax = p.dashCdMax - 0.1 end },
+}
+local function metaUpgStr()
+    local t = {}
+    for _, u in ipairs(META_UPG) do t[#t + 1] = meta.upg[u.id] or 0 end
+    return table.concat(t, ",")
+end
+
+-- États de menu : title | help | shop | play, plus l'overlay pause en jeu
+local mode, pauseOpen, menuSel, shopSel, pauseSel = "title", false, 1, 1, 1
+local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "QUIT" }
+local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
+
 local function dist2(a, b)
     local dx, dy = a.x - b.x, a.y - b.y
     return dx * dx + dy * dy
@@ -121,6 +140,9 @@ local function recalcStats()
     player.fireRate = BASE.fireRate
     player.dashCdMax = BASE.dashCdMax
     player.novaCdMax = BASE.novaCdMax
+    for _, u in ipairs(META_UPG) do
+        for _ = 1, meta.upg[u.id] or 0 do u.apply(player) end
+    end
     player.nova = player.level >= 3
     for _, id in ipairs(player.upgrades) do
         for _, u in ipairs(UPGRADES) do
@@ -173,19 +195,22 @@ local function randomItem()
     return pool[love.math.random(#pool)]
 end
 
--- meta-currency: souls banked at run end, persisted in save dir
-local meta = { souls = 0 }
+-- meta-currency: souls banked at run end, persisted in save dir (meta déclaré près de BASE)
 local function metaLoad()
     if love.filesystem.getInfo("meta.json") then
         for line in love.filesystem.lines("meta.json") do
             local v = line:match("^souls=(%d+)$")
             if v then meta.souls = tonumber(v) end
+            local u = { line:match("^upg=(%d+),(%d+),(%d+)$") }
+            if #u == 3 then
+                for i, up in ipairs(META_UPG) do meta.upg[up.id] = tonumber(u[i]) end
+            end
         end
     end
 end
 local function metaSave()
     if check.selftest then return end
-    love.filesystem.write("meta.json", "souls=" .. meta.souls .. "\n")
+    love.filesystem.write("meta.json", "souls=" .. meta.souls .. "\nupg=" .. metaUpgStr() .. "\n")
 end
 local function runSouls()
     return runKills + (floor - 1) * 10 + (victory and 25 or 0)
@@ -205,9 +230,37 @@ local function reset()
     player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     runKills, endHandled = 0, false
-    invOpen = false
+    invOpen, pauseOpen = false, false
     shakeT, freezeT = 0, 0
     newFloor()
+end
+
+local function startRun()
+    reset()
+    mode = "play"
+end
+
+local function buyMeta(i)
+    local u = META_UPG[i]
+    local r = meta.upg[u.id] or 0
+    local c = u.base * (r + 1)
+    if r >= u.max or meta.souls < c then return end
+    meta.souls = meta.souls - c
+    meta.upg[u.id] = r + 1
+    metaSave()
+end
+
+local function titleActivate()
+    if menuSel == 1 then startRun()
+    elseif menuSel == 2 then mode = "help"
+    elseif menuSel == 3 then mode, shopSel = "shop", 1
+    else love.event.quit() end
+end
+
+local function pauseActivate()
+    if pauseSel == 1 then pauseOpen = false
+    elseif pauseSel == 2 then mode = "title"
+    else love.event.quit() end
 end
 
 -- particules : petits carrés pixel avec fondu d'alpha (poussière, sang, étincelles)
@@ -384,7 +437,7 @@ local function step(dt)
         if freezeT < STEP then freezeT = 0 end
         return
     end
-    if dead or levelup or victory or invOpen then return end
+    if dead or levelup or victory or invOpen or pauseOpen or mode ~= "play" then return end
     if shakeT > 0 then shakeT = math.max(0, shakeT - dt) end
     local r = cur
     time = time + dt
@@ -826,14 +879,47 @@ local function selftest()
     -- meta: souls banked at run end, save file round-trips
     assert(endHandled, "run end not handled")
     assert(meta.souls > 0, "no souls banked")
-    love.filesystem.write("metatest.json", "souls=" .. meta.souls .. "\n")
-    local got = 0
+    meta.upg.vit = 2
+    love.filesystem.write("metatest.json", "souls=" .. meta.souls .. "\nupg=" .. metaUpgStr() .. "\n")
+    local got, gotVit = 0, -1
     for line in love.filesystem.lines("metatest.json") do
         local v = line:match("^souls=(%d+)$")
         if v then got = tonumber(v) end
+        local u = { line:match("^upg=(%d+),(%d+),(%d+)$") }
+        if #u == 3 then gotVit = tonumber(u[1]) end
     end
     love.filesystem.remove("metatest.json")
     assert(got == meta.souls, "meta roundtrip failed")
+    assert(gotVit == 2, "meta upg roundtrip failed")
+    meta.upg.vit = 0
+    -- boutique : coûts escaladants, plafond de rang, application aux stats de base
+    meta.souls = 1000
+    buyMeta(1)
+    assert(meta.upg.vit == 1 and meta.souls == 950, "buy vit rank 1 failed")
+    buyMeta(1)
+    assert(meta.upg.vit == 2 and meta.souls == 850, "buy vit rank 2 failed")
+    buyMeta(1)
+    assert(meta.upg.vit == 3 and meta.souls == 700, "buy vit rank 3 failed")
+    buyMeta(1)
+    assert(meta.souls == 700, "bought past max rank")
+    reset()
+    assert(player.maxhp == 65, "meta vitality not applied to base stats")
+    meta.upg.vit = 0
+    -- pause : escape gèle le monde puis le relance (en fin de test : le reset ci-dessus est sans risque)
+    love.keypressed("escape")
+    assert(pauseOpen, "escape did not pause")
+    local tp = time
+    step(STEP)
+    assert(time == tp, "world stepped while paused")
+    love.keypressed("escape")
+    assert(not pauseOpen, "escape did not resume")
+    step(STEP)
+    assert(time > tp, "world did not resume after unpause")
+    -- title : start lance une run fraîche
+    mode = "title"
+    menuSel = 1
+    titleActivate()
+    assert(mode == "play" and not dead and player.hp == player.maxhp, "title start did not launch a run")
     -- minimap orientation: east right, south down
     local westX = mapPos({ gx = -1, gy = 0 })
     local eastX = mapPos({ gx = 1, gy = 0 })
@@ -859,6 +945,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
             check.bossshot = true
         elseif a == "--invshot" then
             check.invshot = true
+        elseif a == "--uishot" then
+            check.uishot = args[i + 1]
         end
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
@@ -912,7 +1000,19 @@ function love.load(args)  -- args: command-line arguments after the game folder
     local dw, dh = love.window.getDesktopDimensions()
     love.window.setMode(dw, dh, { fullscreen = true, fullscreentype = "desktop" })
     canvas = love.graphics.newCanvas(W, H)
-    reset()
+    if check.frames then
+        reset()
+        mode = "play"
+    end
+    if check.uishot then
+        reset()
+        local uishot = check.uishot
+        if uishot == "pause" then mode, pauseOpen = "play", true
+        else
+            mode = ({ title = "title", help = "help", shop = "shop" })[uishot] or "shop"
+            if mode == "shop" then meta.souls, meta.upg.vit = 500, 1 end
+        end
+    end
     if check.selftest then selftest() end
     if check.bossshot then
         for _, r in ipairs(rooms) do
@@ -935,7 +1035,37 @@ function love.load(args)  -- args: command-line arguments after the game folder
 end
 
 function love.keypressed(key)
-    if key == "escape" then love.event.quit() return end
+    if mode == "title" then
+        if key == "escape" then love.event.quit(); return
+        elseif key == "w" or key == "z" or key == "up" then menuSel = (menuSel - 2) % #TITLE_ITEMS + 1
+        elseif key == "s" or key == "down" then menuSel = menuSel % #TITLE_ITEMS + 1
+        elseif key == "space" or key == "enter" then titleActivate() end
+        return
+    end
+    if mode == "help" then
+        if key == "escape" or key == "space" or key == "enter" then mode = "title" end
+        return
+    end
+    if mode == "shop" then
+        if key == "escape" then mode = "title"; return end
+        if key == "w" or key == "z" or key == "up" then shopSel = (shopSel - 2) % #META_UPG + 1
+        elseif key == "s" or key == "down" then shopSel = shopSel % #META_UPG + 1
+        elseif key == "space" or key == "enter" then buyMeta(shopSel) end
+        return
+    end
+    if key == "escape" then
+        if not levelup and not invOpen and not dead and not victory then
+            pauseOpen = not pauseOpen
+            pauseSel = 1
+        end
+        return
+    end
+    if pauseOpen then
+        if key == "w" or key == "z" or key == "up" then pauseSel = (pauseSel - 2) % #PAUSE_ITEMS + 1
+        elseif key == "s" or key == "down" then pauseSel = pauseSel % #PAUSE_ITEMS + 1
+        elseif key == "space" or key == "enter" then pauseActivate() end
+        return
+    end
     if levelup then
         if key == "1" then pickUpgrade(1)
         elseif key == "2" then pickUpgrade(2)
@@ -950,31 +1080,62 @@ function love.keypressed(key)
     if key == "space" then doDash() return end
     if key == "e" then doNova() return end
     if key == "r" and (dead or victory) then reset() end
+    if key == "t" and (dead or victory) then mode = "title" end
 end
 
 local view  -- écran -> canvas, mis à jour au draw pour cliquer dans l'UI
 
 function love.mousepressed(x, y, button)
-    if button ~= 1 or not levelup or not view then return end
+    if button ~= 1 or not view then return end
     local my = (y - view.y) / view.scale
-    for i = 1, 3 do
-        if my >= 148 + i * 28 - 14 and my <= 148 + i * 28 + 14 then pickUpgrade(i) end
+    if mode == "title" then
+        for i = 1, #TITLE_ITEMS do
+            if my >= 168 + (i - 1) * 30 - 10 and my <= 168 + (i - 1) * 30 + 10 then
+                menuSel = i titleActivate() return
+            end
+        end
+        return
+    end
+    if mode == "help" then mode = "title"; return end
+    if mode == "shop" then
+        if my >= 288 and my <= 312 then mode = "title"; return end
+        for i = 1, #META_UPG do
+            if my >= 104 + (i - 1) * 52 - 14 and my <= 104 + (i - 1) * 52 + 22 then
+                shopSel = i buyMeta(i) return
+            end
+        end
+        return
+    end
+    if pauseOpen then
+        for i = 1, #PAUSE_ITEMS do
+            if my >= 152 + (i - 1) * 28 - 10 and my <= 152 + (i - 1) * 28 + 10 then
+                pauseSel = i pauseActivate() return
+            end
+        end
+        return
+    end
+    if levelup then
+        for i = 1, 3 do
+            if my >= 148 + i * 28 - 14 and my <= 148 + i * 28 + 14 then pickUpgrade(i) end
+        end
     end
 end
 
 function love.update(dt)
     if check.frames == check.count then
         print(("RUN OK frames=%d dead=%s victory=%s floor=%d/%d level=%d save=%s")
-            :format(check.count, tostring(dead), tostring(victory), floor, MAXFLOOR,
-                    player.level, love.filesystem.getSaveDirectory()))
+            :format(check.count, tostring(dead or false), tostring(victory or false), floor or 0, MAXFLOOR,
+                    player and player.level or 0, love.filesystem.getSaveDirectory()))
         love.event.quit(0)
         return
     end
     if check.frames then dt = STEP end  -- repeatable scripted run
-    acc = acc + math.min(dt, 0.25)
-    while acc >= STEP do
-        step(STEP)
-        acc = acc - STEP
+    if mode == "play" and not pauseOpen then
+        acc = acc + math.min(dt, 0.25)
+        while acc >= STEP do
+            step(STEP)
+            acc = acc - STEP
+        end
     end
     check.count = check.count + 1
 end
@@ -1019,11 +1180,91 @@ local function drawOrb(cx, cy, r, frac, cr, cg, cb, locked)
     love.graphics.ellipse("fill", cx - r / 3, cy - r / 3, r / 3, r / 4)
 end
 
+local function finishDraw()
+    love.graphics.setCanvas()
+    local w, h = love.graphics.getDimensions()
+    local s = math.max(1, math.floor(math.min(w / W, h / H)))  -- integer scale only
+    local ox, oy = math.floor((w - W * s) / 2), math.floor((h - H * s) / 2)
+    view = { scale = s, y = oy }
+    love.graphics.draw(canvas, ox, oy, 0, s, s)
+    if check.frames == check.count and check.shot then
+        love.graphics.captureScreenshot(check.shot)
+    end
+end
+
+local function drawMenu()
+    if mode == "title" then
+        love.graphics.setColor(0.85, 0.75, 0.95)
+        love.graphics.printf("Prototype Roguelite", 0, 40, W, "center")
+        love.graphics.setColor(1, 1, 1)
+        love.graphics.draw(sprites.player, sprites.playerQ[math.floor(love.timer.getTime() * 2) % 2 + 1], W / 2 - 24, 88)
+        for i = 1, #TITLE_ITEMS do
+            if i == menuSel then love.graphics.setColor(0.95, 0.85, 0.55) else love.graphics.setColor(0.55, 0.55, 0.62) end
+            local label = TITLE_ITEMS[i]
+            love.graphics.printf(i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "), 0, 168 + (i - 1) * 30, W, "center")
+        end
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(0.6, 0.6, 0.7)
+        love.graphics.printf("SOULS " .. meta.souls, 0, 316, W, "center")
+        love.graphics.setColor(0.4, 0.4, 0.46)
+        love.graphics.printf("W/S: SELECT   SPACE: CONFIRM   ESC: QUIT", 0, 336, W, "center")
+        love.graphics.setFont(fontMain)
+    elseif mode == "help" then
+        love.graphics.setColor(0.85, 0.75, 0.95)
+        love.graphics.printf("HOW TO PLAY", 0, 32, W, "center")
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(0.8, 0.8, 0.85)
+        local lines = {
+            "MOVE: WASD / ARROWS / ZQSD",
+            "SPACE: DASH",
+            "E: NOVA (UNLOCKS AT LEVEL 3)",
+            "I / TAB: INVENTORY",
+            "ESC: PAUSE",
+            "",
+            "KILLS DROP XP ORBS AND SOULS.",
+            "HEARTS RESTORE 5 HP.",
+            "REACH FLOOR 3 AND KILL THE BOSS.",
+            "SOULS BUY PERMANENT UPGRADES.",
+        }
+        for i, s in ipairs(lines) do
+            if s ~= "" then love.graphics.printf(s, 0, 76 + (i - 1) * 16, W, "center") end
+        end
+        love.graphics.setColor(0.4, 0.4, 0.46)
+        love.graphics.printf("ESC OR CLICK: BACK", 0, 320, W, "center")
+        love.graphics.setFont(fontMain)
+    else -- shop
+        love.graphics.setColor(0.85, 0.75, 0.95)
+        love.graphics.printf("UPGRADES", 0, 28, W, "center")
+        love.graphics.setColor(0.9, 0.9, 0.9)
+        love.graphics.printf("SOULS " .. meta.souls, 0, 56, W, "center")
+        for i, u in ipairs(META_UPG) do
+            local r = meta.upg[u.id] or 0
+            local sel = i == shopSel
+            local y = 104 + (i - 1) * 52
+            if sel then love.graphics.setColor(0.95, 0.85, 0.55) else love.graphics.setColor(0.55, 0.55, 0.62) end
+            love.graphics.printf((sel and "> " or "   ") .. u.name .. "  " .. r .. "/" .. u.max .. (sel and " <" or ""), 0, y, W, "center")
+            love.graphics.setFont(panelFont)
+            love.graphics.printf(u.desc .. "     " .. (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS"), 0, y + 20, W, "center")
+            love.graphics.setFont(fontMain)
+        end
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(0.4, 0.4, 0.46)
+        love.graphics.printf("< BACK (ESC)", 0, 296, W, "center")
+        love.graphics.printf("W/S: SELECT   SPACE: BUY", 0, 320, W, "center")
+        love.graphics.setFont(fontMain)
+    end
+end
+
 local function drawRoom()
-    local r = cur
-    local ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
     love.graphics.setCanvas(canvas)
     love.graphics.clear(0.04, 0.03, 0.05)
+    if mode ~= "play" then
+        drawMenu()
+        finishDraw()
+        return
+    end
+    local r = cur
+    local ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
     love.graphics.push()
     local k = shakeT / shakeDur
     love.graphics.translate(ox + (love.math.random() * 2 - 1) * shakeAmp * k, oy + (love.math.random() * 2 - 1) * shakeAmp * k)
@@ -1190,18 +1431,25 @@ local function drawRoom()
         love.graphics.printf(("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
             math.floor(time / 60), math.floor(time % 60), player.level, floor, MAXFLOOR),
             0, H / 2 - 6, W, "center")
-        love.graphics.printf("R: retry", 0, H / 2 + 30, W, "center")
+        love.graphics.printf("R: retry   T: title", 0, H / 2 + 30, W, "center")
+    end
+
+    if pauseOpen then
+        love.graphics.setColor(0, 0, 0, 0.6)
+        love.graphics.rectangle("fill", 0, 0, W, H)
+        love.graphics.setColor(0.95, 0.85, 0.55)
+        love.graphics.printf("PAUSED", 0, 108, W, "center")
+        for i = 1, #PAUSE_ITEMS do
+            if i == pauseSel then love.graphics.setColor(0.95, 0.85, 0.55) else love.graphics.setColor(0.55, 0.55, 0.62) end
+            love.graphics.printf(i == pauseSel and (" > " .. PAUSE_ITEMS[i] .. " < ") or ("   " .. PAUSE_ITEMS[i] .. "   "), 0, 152 + (i - 1) * 28, W, "center")
+        end
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(0.55, 0.55, 0.62)
+        love.graphics.printf("W/S: SELECT   SPACE: CONFIRM   ESC: RESUME", 0, 260, W, "center")
+        love.graphics.setFont(fontMain)
     end
     love.graphics.setCanvas()
-
-    local w, h = love.graphics.getDimensions()
-    local s = math.max(1, math.floor(math.min(w / W, h / H)))  -- integer scale only
-    local ox, oy = math.floor((w - W * s) / 2), math.floor((h - H * s) / 2)
-    view = { scale = s, y = oy }
-    love.graphics.draw(canvas, ox, oy, 0, s, s)
-    if check.frames == check.count and check.shot then
-        love.graphics.captureScreenshot(check.shot)
-    end
+    finishDraw()
 end
 
 love.draw = drawRoom
