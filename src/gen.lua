@@ -64,10 +64,17 @@ function M.genFloor(floor, seed)
         fights[#fights + 1] = cur
     end
 
-    -- salle de trésor : branche d'un combat intermédiaire
-    local anchor = fights[2 + rng:random(#fights - 2)]
-    local dirs = freeDir(anchor)
-    assert(#dirs > 0, "no free neighbor for treasure")
+    -- salle de trésor : branche d'un combat ; une chaîne en lacet peut encercler une
+    -- salle, donc scan circulaire jusqu'au premier ancrage avec direction libre
+    -- (le bout de chaîne a toujours au moins une direction libre).
+    local anchor, dirs
+    local first = 2 + rng:random(#fights - 2)
+    for k = 0, #fights - 2 do
+        local i = 2 + (first - 2 + k) % (#fights - 1)
+        local ds = freeDir(fights[i])
+        if #ds > 0 then anchor, dirs = fights[i], ds break end
+    end
+    assert(anchor, "no free neighbor for treasure")
     local d = dirs[rng:random(#dirs)]
     add(anchor.gx + d.dx, anchor.gy + d.dy, "treasure")
 
