@@ -790,6 +790,10 @@ function love.load(args)  -- args: command-line arguments after the game folder
     for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "floor_c", "wall" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
+    sprites.playerQ = {}
+    for i = 0, 7 do
+        sprites.playerQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player:getWidth(), sprites.player:getHeight())
+    end
     -- SFX synthétisés au chargement (aucun fichier audio)
     local function synth(fn, dur)
         local rate = 22050
@@ -997,7 +1001,7 @@ local function drawRoom()
     end
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
     local ps = 24 / sprites.player:getHeight()
-    love.graphics.draw(sprites.player, math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps, 0, player.animF * 48, 0)
+    love.graphics.draw(sprites.player, sprites.playerQ[(player.animF or 0) + 1], math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps)
     if player.novaFlash > 0 then
         love.graphics.setColor(0.6, 0.8, 1, player.novaFlash / 0.3 * 0.6)
         love.graphics.circle("line", player.x, player.y, 45)
