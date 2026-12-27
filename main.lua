@@ -1351,6 +1351,7 @@ local function finishDraw()
     local s = math.max(1, math.floor(math.min(w / W, h / H)))  -- integer scale only
     local ox, oy = math.floor((w - W * s) / 2), math.floor((h - H * s) / 2)
     view = { scale = s, y = oy }
+    love.graphics.setColor(1, 1, 1)  -- le blit canvas->ecran hérite de la couleur courante : la dernière ligne HUD laisse alpha 0.55
     love.graphics.draw(canvas, ox, oy, 0, s, s)
     if check.frames == check.count and check.shot then
         love.graphics.captureScreenshot(check.shot)
