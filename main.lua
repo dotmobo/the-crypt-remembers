@@ -17,7 +17,7 @@ local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput  -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx
+local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
 local UPGRADES = {
@@ -132,6 +132,7 @@ local function recalcStats()
                 for _, t in ipairs(it.tags) do player.tags[t] = (player.tags[t] or 0) + 1 end
                 for k, v in pairs(it.mods) do
                     if k == "dashCd" then player.dashCdMax = math.max(0.4, player.dashCdMax + v)
+                    elseif k == "novaCd" then player.novaCdMax = math.max(1.5, player.novaCdMax + v)
                     else player[k] = player[k] + v end
                 end
                 break
@@ -139,13 +140,17 @@ local function recalcStats()
         end
     end
     player.burnMult, player.dashIgnite, player.armorMult = 1, false, 1
+    player.novaBurn, player.thorns = false, false
     for _, s in ipairs(SYNERGIES) do
         local ok = true
         for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
         if ok then
             if s.id == "pyromancy" then player.burnMult = 2
             elseif s.id == "symbiosis" then player.dashIgnite = true
-            elseif s.id == "ward" then player.armorMult = 0.7 end
+            elseif s.id == "ward" then player.armorMult = 0.7
+            elseif s.id == "ember_storm" then player.novaBurn = true
+            elseif s.id == "wraith_step" then player.dashCdMax = player.dashCdMax * 0.8
+            elseif s.id == "spiked_ward" then player.thorns = true end
         end
     end
     player.hp = math.min(hp + math.max(0, player.maxhp - oldMax), player.maxhp)
@@ -286,6 +291,7 @@ local function doNova()
     for j = #enemies, 1, -1 do
         if dist2(enemies[j], player) < 45 * 45 then
             enemies[j].hp = enemies[j].hp - 6
+            if player.novaBurn then enemies[j].burn = 3 end
             if enemies[j].hp <= 0 then killEnemy(j) end
         end
     end
@@ -449,6 +455,10 @@ local function step(dt)
                 player.hp = player.hp - e.dmg * player.armorMult
                 sfx.hurt:play()
                 player.invuln = 0.6
+                if player.thorns then
+                    e.hp = e.hp - player.dmg
+                    if e.hp <= 0 then killEnemy(i) gone = true end
+                end
                 if player.hp <= 0 then dead = true end
             end
         end
@@ -553,6 +563,16 @@ local function selftest()
     assert(player.burnMult == 2, "pyromancy synergy not triggered")
     giveItem("wraith_silk")
     assert(player.dashIgnite, "symbiosis synergy not triggered")
+    giveItem("blaze_totem")
+    assert(player.novaBurn, "ember_storm synergy not triggered")
+    local cd0 = player.dashCdMax
+    giveItem("ghost_chain")
+    giveItem("spectral_glass")
+    assert(player.dashCdMax < cd0, "wraith_step synergy not triggered")
+    giveItem("iron_plate")
+    giveItem("ward_stone")
+    giveItem("hollow_crown")
+    assert(player.thorns, "spiked_ward synergy not triggered")
     enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 50, speed = 0, dmg = 8 }
     player.dashCd = 0
     doDash()
@@ -622,11 +642,25 @@ local function selftest()
     assert(player.hp < hpB, "boss bullet did not damage player")
     local seenCharge = false
     enemies[1].mode, enemies[1].t, enemies[1].next = "chase", 0, "charge"
+    player.hp = 999  -- survivre au loop de charge quel que soit le seed
     for _ = 1, 60 do
         step(STEP)
         if enemies[1] and enemies[1].mode == "charge" then seenCharge = true end
     end
     assert(seenCharge, "boss charge did not happen")
+    -- thorns reflects contact damage; ember_storm makes nova burn
+    player.x, player.y = cur.w / 2, cur.h / 2
+    player.hp = player.maxhp
+    player.invuln = 0
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    enemies[1] = { x = player.x + 3, y = player.y, r = 5, hp = 100, speed = 0, dmg = 8 }
+    local hpP, hpE = player.hp, enemies[1].hp
+    step(STEP)
+    assert(player.hp < hpP, "contact did not damage")
+    assert(enemies[1].hp < hpE, "thorns did not reflect")
+    player.novaCd = 0
+    doNova()
+    assert((enemies[1].burn or 0) > 0, "ember_storm: nova did not burn")
     -- contact damage kills the player (isolated from doors and exit)
     player.x, player.y = cur.w / 2, cur.h / 2
     cur.cleared, cur.exit = false, nil
@@ -700,6 +734,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
         return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
     end, 0.36)
     sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
+    panelFont = love.graphics.newFont(8)
+    fontMain = love.graphics.getFont()
     metaLoad()
     canvas = love.graphics.newCanvas(W, H)
     reset()
@@ -716,9 +752,10 @@ function love.load(args)  -- args: command-line arguments after the game folder
         end
     end
     if check.invshot then
-        giveItem("ember_fang")
-        giveItem("pyre_heart")
-        giveItem("ghost_chain")
+        for _, id in ipairs({ "ember_fang", "pyre_heart", "ghost_chain", "blaze_totem",
+                              "spectral_glass", "iron_plate", "ward_stone", "hollow_crown",
+                              "moss_plate", "ember_glass", "knight_relic", "hollow_chalice",
+                              "grave_ember", "ash_tooth" }) do giveItem(id) end
         invOpen = true
     end
 end
@@ -907,10 +944,12 @@ local function drawRoom()
         local mx, my = mapPos(rm)
         love.graphics.rectangle("fill", mx, my, 4, 4)
     end
-    love.graphics.setColor(1, 1, 1, 0.55)
-    love.graphics.printf(("Dash %s | Nova %s"):format(
-        player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
-        player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 44, H - 22, 232, "center")
+    if not invOpen then
+        love.graphics.setColor(1, 1, 1, 0.55)
+        love.graphics.printf(("Dash %s | Nova %s"):format(
+            player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
+            player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 44, H - 22, 232, "center")
+    end
     if time < 8 and not invOpen then
         love.graphics.printf("ZQSD/WASD: move", 44, H - 42, 232, "center")
         love.graphics.printf("SPACE: dash | E: nova | I: items", 44, H - 33, 232, "center")
@@ -929,32 +968,37 @@ local function drawRoom()
     end
 
     if invOpen then
+        love.graphics.setFont(panelFont)
         love.graphics.setColor(0, 0, 0, 0.75)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("ITEMS", 0, 18, W, "center")
+        love.graphics.printf("ITEMS (" .. #player.itemList .. ")", 0, 14, W, "center")
         if #player.itemList == 0 then
             love.graphics.setColor(1, 1, 1, 0.5)
-            love.graphics.printf("none yet", 0, 42, W, "center")
+            love.graphics.printf("none yet", 0, 36, W, "center")
         end
-        for i, id in ipairs(player.itemList) do
-            local col, row = math.floor((i - 1) / 6), (i - 1) % 6
+        for i = 1, math.min(14, #player.itemList) do
+            local col, row = math.floor((i - 1) / 7), (i - 1) % 7
             local it
-            for _, cand in ipairs(ITEMS) do if cand.id == id then it = cand break end end
-            local name = (id:gsub("_", " "):gsub("^%l", string.upper))
+            for _, cand in ipairs(ITEMS) do if cand.id == player.itemList[i] then it = cand break end end
+            local name = (player.itemList[i]:gsub("_", " "):gsub("^%l", string.upper))
             love.graphics.setColor(0.85, 0.75, 0.95)
-            love.graphics.print(name .. " (" .. table.concat(it.tags, ", ") .. ")", 34 + col * 150, 40 + row * 11)
+            love.graphics.print(name .. " (" .. table.concat(it.tags, ", ") .. ")", 20 + col * 150, 34 + row * 10)
         end
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("SYNERGIES", 0, 110, W, "center")
+        love.graphics.printf("SYNERGIES", 0, 104, W, "center")
         for si, s in ipairs(SYNERGIES) do
             local ok = true
             for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
             if ok then love.graphics.setColor(0.5, 0.9, 0.6) else love.graphics.setColor(0.6, 0.6, 0.6, 0.35) end
-            love.graphics.print((ok and "+ " or "- ") .. s.id, 44, 124 + (si - 1) * 11)
+            local need = {}
+            for tag, n in pairs(s.need) do need[#need + 1] = tag .. " x" .. n end
+            table.sort(need)
+            love.graphics.print((ok and "+ " or "- ") .. s.id .. " (" .. table.concat(need, ", ") .. ")", 20, 114 + (si - 1) * 10)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("I / tab: close", 0, 164, W, "center")
+        love.graphics.printf("I / tab: close", 0, 168, W, "center")
+        love.graphics.setFont(fontMain)
     end
 
     if dead or victory then

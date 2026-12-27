@@ -34,6 +34,7 @@ Répond au §17 du GDD. Statut : **[VALIDÉ]** = decision humaine actée ; **[PR
 - **Synergies : [PROPOSÉ]** — système par tags : les objets octroient des tags (« brûlant », « spectre »…), les synergies sont des effets conditionnels sur tags dans une table de données. Données séparées de la logique (GDD §16.9).
 - **Narration : [PROPOSÉ]** — fragments cryptiques environnementaux (notes, inscriptions) au slice ; pas de système de dialogues. Le twist du GDD §4.4 reste ouvert tant que le scénario n'est pas écrit.
 - **Inventaire : [VALIDÉ]** — phase 4 : panneau I/Tab (met le jeu en pause) listant les objets ramassés avec leurs tags et les synergies actives. Pas de slots d'équipement : les objets restent passifs (le GDD §561 « équipement » est couvert par le recalcul central des stats, à venir).
+- **Phase 5a : [VALIDÉ]** — pool porté à 30 objets (pur data) et 6 synergies ; 3 nouvelles avec hooks runtime : ember_storm (nova applique burn), wraith_step (dash CD -20%), spiked_ward (le contact reflète des dégâts).
 
 ## Technique
 
