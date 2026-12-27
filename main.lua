@@ -665,6 +665,33 @@ local function wallSeg(x, y, w, h, plain)
     end
 end
 
+local function drawOrb(cx, cy, r, frac, cr, cg, cb, locked)
+    love.graphics.setColor(0.06, 0.05, 0.07)
+    love.graphics.circle("fill", cx, cy, r)
+    if not locked and frac > 0 then
+        local ri = r - 2
+        frac = math.max(0, math.min(1, frac))
+        local d = ri * (1 - 2 * frac)
+        local ys = cy + d
+        local cw = math.sqrt(math.max(0, ri * ri - d * d))
+        local a = math.asin(d / ri)
+        local pts = { cx + cw, ys }
+        for i = 0, 8 do
+            local phi = a + (math.pi - 2 * a) * i / 8
+            pts[#pts + 1] = cx + ri * math.cos(phi)
+            pts[#pts + 1] = cy + ri * math.sin(phi)
+        end
+        love.graphics.setColor(cr, cg, cb)
+        love.graphics.polygon("fill", pts)
+        love.graphics.setColor(math.min(1, cr + 0.3), math.min(1, cg + 0.3), math.min(1, cb + 0.3))
+        love.graphics.rectangle("fill", cx - cw, ys, cw * 2, 1)
+    end
+    love.graphics.setColor(0.35, 0.32, 0.38)
+    love.graphics.circle("line", cx, cy, r)
+    love.graphics.setColor(1, 1, 1, 0.16)
+    love.graphics.ellipse("fill", cx - r / 3, cy - r / 3, r / 3, r / 4)
+end
+
 local function drawRoom()
     local r = cur
     local ox, oy = math.floor((W - r.w) / 2), math.floor((H - r.h) / 2)
@@ -740,13 +767,6 @@ local function drawRoom()
     love.graphics.setColor(1, 1, 1)
 
     -- HUD (screen space)
-    love.graphics.setColor(0.1, 0.1, 0.12)
-    love.graphics.rectangle("fill", 6, 6, 60, 4)
-    love.graphics.rectangle("fill", 6, 12, 60, 3)
-    love.graphics.setColor(0.8, 0.15, 0.2)
-    love.graphics.rectangle("fill", 6, 6, 60 * math.max(0, player.hp / player.maxhp), 4)
-    love.graphics.setColor(0.3, 0.6, 1)
-    love.graphics.rectangle("fill", 6, 12, 60 * player.xp / player.xpNext, 3)
     local ix = 6
     for _, id in ipairs(player.itemList) do
         local t = "armor"
@@ -757,6 +777,13 @@ local function drawRoom()
     end
     love.graphics.print(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
         math.floor(time / 60), math.floor(time % 60)), 70, 4)
+    drawOrb(22, 158, 15, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
+    local novaFrac = player.nova and (player.novaCd > 0 and (1 - player.novaCd / player.novaCdMax) or 1) or 0
+    drawOrb(298, 158, 15, novaFrac, 0.2, 0.35, 0.8, not player.nova)
+    love.graphics.setColor(0.1, 0.1, 0.12)
+    love.graphics.rectangle("fill", 109, 167, 102, 6)
+    love.graphics.setColor(0.85, 0.7, 0.25)
+    love.graphics.rectangle("fill", 110, 168, 100 * math.max(0, math.min(1, player.xp / player.xpNext)), 4)
     -- minimap: current room white, visited grey, unknown dark
     for _, rm in ipairs(rooms) do
         love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
@@ -764,11 +791,12 @@ local function drawRoom()
         love.graphics.rectangle("fill", mx, my, 4, 4)
     end
     love.graphics.setColor(1, 1, 1, 0.55)
-    love.graphics.print(("Dash %s | Nova %s"):format(
+    love.graphics.printf(("Dash %s | Nova %s"):format(
         player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
-        player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 6, H - 12)
+        player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 44, H - 22, 232, "center")
     if time < 8 then
-        love.graphics.print("ZQSD/WASD: move | SPACE: dash | E: nova", 6, H - 20)
+        love.graphics.printf("ZQSD/WASD: move", 44, H - 42, 232, "center")
+        love.graphics.printf("SPACE: dash | E: nova", 44, H - 33, 232, "center")
     end
 
     if levelup then
