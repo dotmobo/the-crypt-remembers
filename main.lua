@@ -58,6 +58,7 @@ local LORE = {
     F03 = "The faithful did not die. They remained.",
     F04 = "Do not pray. It answers prayers here.",
     F08 = "THE LAST CONFESSOR - You came back. You always come back.",
+    F08B = "THE BELL-KEEPER - The bell tolls for those who remain.",
     F10 = "Every soul you carried was a name you had forgotten. One of them was yours.",
 }
 local EPITAPHS = {
@@ -88,7 +89,9 @@ local function enterRoom(r)
     cur = r
     r.entered = true
     musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
-    if r.type == "boss" and not r.cleared then setLore(LORE.F08, 5) end
+    if r.type == "boss" and not r.cleared then
+        if floor == MAXFLOOR then setLore(LORE.F08, 5) elseif floor == 2 then setLore(LORE.F08B, 5) end
+    end
     if r.lore and not r.loreDone then r.loreDone = true setLore(LORE[r.lore], 4.5) end
     enemies, orbs = r.enemies or {}, r.orbs or {}
     particles = {}
@@ -123,9 +126,10 @@ local function enterRoom(r)
                 enemies[#enemies + 1] = mkEnemy(x, y, typ)
             end
         elseif r.type == "boss" then
-            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30, speed = 32, dmg = 15,
-                           boss = true, maxhp = 50 + floor * 30, mode = "chase", t = 1.5,
-                           next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
+            local b2 = floor == 2
+            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30, speed = b2 and 26 or 32, dmg = b2 and 12 or 15,
+                           boss = true, boss2 = b2 or nil, maxhp = 50 + floor * 30, mode = "chase", t = 1.5,
+                           next = b2 and "peal" or "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
             enemies[2] = mkEnemy(r.w - 20, 20)
             enemies[3] = mkEnemy(20, r.h - 20)
         end
@@ -411,8 +415,43 @@ local function doNova()
     end
 end
 
+-- boss2 (Bell-Keeper) : « sonnerie » = anneaux répétés ; phase 2 (pv<50%) accélère et double
+local function boss2AI(e, dt)
+    e.phase = e.hp < e.maxhp * 0.5 and 2 or 1
+    if e.phase == 2 and e.speed < 30 then e.speed = 36 end
+    e.t = e.t - dt
+    if e.mode == "chase" then
+        local a = math.atan2(player.y - e.y, player.x - e.x)
+        e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
+        if e.t <= 0 then e.mode, e.t = "telegraph", 0.5 end
+    elseif e.mode == "telegraph" then
+        if e.t <= 0 then
+            e.mode, e.t = "peal", e.phase == 2 and 0.22 or 0.3
+            e.pulse = e.phase == 2 and 4 or 3
+        end
+    elseif e.mode == "peal" then
+        if e.t <= 0 then
+            if e.pulse > 0 then
+                e.pulse = e.pulse - 1
+                local n = 10 + e.phase * 2
+                local off = (e.pulse % 2) * (math.pi / n)
+                for i = 0, n - 1 do
+                    local a = i / n * 2 * math.pi + off
+                    ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 70, vy = math.sin(a) * 70, life = 3 }
+                end
+                e.t = e.phase == 2 and 0.22 or 0.3
+            else
+                e.mode, e.t = "recover", 0.9
+            end
+        end
+    elseif e.mode == "recover" then
+        if e.t <= 0 then e.mode, e.t = "chase", 2.0 end
+    end
+end
+
 -- boss state machine: chase -> telegraph (flash) -> ring or charge -> recover
 local function bossAI(e, r, dt)
+    if e.boss2 then boss2AI(e, dt) return end
     e.phase = e.hp < e.maxhp * 0.33 and 3 or (e.hp < e.maxhp * 0.66 and 2 or 1)
     e.t = e.t - dt
     if e.mode == "chase" then
@@ -704,7 +743,7 @@ end
 local function selftest()
     local function thaw() for _ = 1, 8 do step(STEP) end end -- consomme un hit-stop eventuel
     assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
-    assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320, "sheets ennemis 5 frames")
+    assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320 and sprites.boss2:getWidth() == 320, "sheets ennemis 5 frames")
     assert(sprites.orb_xp:getWidth() == 12 and sprites.orb_heal:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
@@ -824,6 +863,20 @@ local function selftest()
     step(STEP)
     assert(floor == 2, "exit did not advance the floor")
     while levelup do pickUpgrade(1) end  -- boss orbs may have levelled us up
+    -- boss2 (Bell-Keeper, étage 2) : la « sonnerie » crache bien des anneaux de projectiles
+    player.invuln = 999
+    enemies[1] = { x = player.x + 80, y = player.y, r = 10, hp = 200, speed = 0, dmg = 0,
+                   boss = true, boss2 = true, maxhp = 200, mode = "chase", t = 0,
+                   next = "peal", tx = 0, ty = 0, vx = 0, vy = 0 }
+    local seenPeal = false
+    for _ = 1, 90 do
+        step(STEP)
+        if enemies[1] and enemies[1].mode == "peal" and #ebullets > 0 then seenPeal = true end
+    end
+    assert(seenPeal, "boss2 peal did not fire")
+    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #ebullets, 1, -1 do ebullets[i] = nil end
+    player.invuln = 0
     -- walking into an open door changes room (push toward the door, like a player)
     local old = cur
     local dname = nil
@@ -988,7 +1041,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
         elseif a == "--selftest" then
             check.selftest = true
         elseif a == "--bossshot" then
-            check.bossshot = true
+            check.bossshot = tonumber(args[i + 1]) or true
         elseif a == "--invshot" then
             check.invshot = true
         elseif a == "--uishot" then
@@ -998,7 +1051,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     sprites.playerQ = {}
@@ -1006,7 +1059,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
         sprites.playerQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player:getWidth(), sprites.player:getHeight())
     end
     sprites.q = {}
-    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss" }) do
+    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2" }) do
         local img = sprites[n]
         sprites.q[n] = {}
         local fw = img:getWidth() / 5
@@ -1121,6 +1174,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     end
     if check.selftest then selftest() end
     if check.bossshot then
+        if check.bossshot == 2 then floor = 2 newFloor() end
         for _, r in ipairs(rooms) do
             if r.type == "boss" then
                 enterRoom(r)
@@ -1424,7 +1478,7 @@ local function drawRoom()
     for _, b in ipairs(bullets) do love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5) end
     for _, b in ipairs(ebullets) do love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5) end
     for _, e in ipairs(enemies) do
-        local qn = e.boss and "boss" or ("enemy_" .. (e.typ or "base"))
+        local qn = e.boss and (e.boss2 and "boss2" or "boss") or ("enemy_" .. (e.typ or "base"))
         local img = sprites[qn]
         if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
             love.graphics.setColor(2.5, 2.5, 2.5)
