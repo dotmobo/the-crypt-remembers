@@ -1555,7 +1555,7 @@ local function drawRoom()
 
     if loreT < loreDur then
         love.graphics.setColor(0.9, 0.85, 0.95, math.min(1, loreT / 0.6, (loreDur - loreT) / 0.6))
-        love.graphics.printf(loreText, 40, 96, W - 80, "center")
+        love.graphics.printf(loreText, 80, 32, W - 160, "center")
         love.graphics.setColor(1, 1, 1)
     end
 
