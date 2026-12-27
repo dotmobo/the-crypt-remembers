@@ -207,10 +207,13 @@ local function reset()
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     runKills, endHandled = 0, false
     invOpen = false
+    shakeT, freezeT = 0, 0
     newFloor()
 end
 
 -- particules : petits carrés pixel avec fondu d'alpha (poussière, sang, étincelles)
+local shakeT, shakeDur, shakeAmp, freezeT = 0, 1, 0, 0
+local function doShake(amp, dur) shakeT, shakeDur, shakeAmp = dur, dur, amp end
 local P_BLOOD, P_BLOODD, P_DUST, P_SPARK = { 0.76, 0.16, 0.22 }, { 0.45, 0.08, 0.13 }, { 0.42, 0.38, 0.48 }, { 1, 0.85, 0.5 }
 local function puff(x, y, n, col, spd, life, dirA, spread)
     if #particles > 400 then return end
@@ -229,6 +232,8 @@ local function killEnemy(j)
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     puff(e.x, e.y, 12, P_BLOOD, 80, 0.45)
     puff(e.x, e.y, 5, P_BLOODD, 60, 0.5)
+    doShake(e.boss and 8 or 5, e.boss and 0.3 or 0.15)
+    freezeT = e.boss and 0.1 or 0.07
     if e.typ == "splitter" then
         for k = 1, 2 do
             local m = mkEnemy(e.x + (k * 8 - 12), e.y, "base")
@@ -374,7 +379,13 @@ local function bossAI(e, r, dt)
 end
 
 local function step(dt)
+    if freezeT > 0 then
+        freezeT = freezeT - dt
+        if freezeT < STEP then freezeT = 0 end
+        return
+    end
     if dead or levelup or victory or invOpen then return end
+    if shakeT > 0 then shakeT = math.max(0, shakeT - dt) end
     local r = cur
     time = time + dt
     player.fireCd = player.fireCd - dt
@@ -466,6 +477,7 @@ local function step(dt)
         local gone = b.life <= 0 or b.x < 0 or b.x > r.w or b.y < 0 or b.y > r.h
         if not gone and player.invuln <= 0 and dist2(b, player) < (4 + player.r) ^ 2 then
             player.hp = player.hp - (b.dmg or 10) * player.armorMult
+            doShake(6, 0.2)
             sfx.hurt:play()
             player.invuln = 0.6
             if player.hp <= 0 then dead = true end
@@ -527,6 +539,7 @@ local function step(dt)
             end
             if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
                 player.hp = player.hp - e.dmg * player.armorMult
+                doShake(6, 0.2)
                 sfx.hurt:play()
                 player.invuln = 0.6
                 if player.thorns then
@@ -602,6 +615,7 @@ end
 
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
 local function selftest()
+    local function thaw() for _ = 1, 8 do step(STEP) end end -- consomme un hit-stop eventuel
     assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
     assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320, "sheets ennemis 5 frames")
     assert(sprites.orb_xp:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
@@ -636,6 +650,12 @@ local function selftest()
     local x0, y0 = player.x, player.y
     for _ = 1, 6 do step(STEP) end
     assert(player.x ~= x0 or player.y ~= y0, "dash did not move the player")
+    -- hit-stop gèle le pas fixe
+    local fx0, fy0 = player.x, player.y
+    freezeT = 0.1
+    for _ = 1, 6 do step(STEP) end
+    assert(player.x == fx0 and player.y == fy0, "hit-stop did not freeze")
+    assert(freezeT <= 0, "freeze not consumed")
     -- level 3 unlocks nova, which kills a nearby enemy
     while player.level < 3 do
         gainXp(player.xpNext - player.xp)
@@ -646,6 +666,7 @@ local function selftest()
     player.novaCd = 0
     doNova()
     assert(#enemies == 0, "nova did not kill")
+    thaw()
     -- items: mods, tags and synergies
     local dmg0 = player.dmg
     giveItem("ember_fang")
@@ -701,7 +722,7 @@ local function selftest()
     player.x, player.y = boss.w / 2, boss.h / 2
     assert(#enemies == 3, "boss room did not spawn")
     for _ = 1, 3 do killEnemy(#enemies) end
-    step(STEP)
+    thaw()
     assert(boss.cleared and boss.exit, "boss room did not open the exit")
     player.x, player.y = boss.exit.x, boss.exit.y
     step(STEP)
@@ -785,6 +806,7 @@ local function selftest()
     enemies[1] = { x = player.x, y = player.y, r = 5, hp = 100, speed = 0, dmg = 8 }
     player.hp = 1
     player.invuln = 0
+    thaw()
     step(STEP)
     assert(dead, "contact damage did not kill")
     -- meta: souls banked at run end, save file round-trips
@@ -988,7 +1010,8 @@ local function drawRoom()
     love.graphics.setCanvas(canvas)
     love.graphics.clear(0.04, 0.03, 0.05)
     love.graphics.push()
-    love.graphics.translate(ox, oy)
+    local k = shakeT / shakeDur
+    love.graphics.translate(ox + (love.math.random() * 2 - 1) * shakeAmp * k, oy + (love.math.random() * 2 - 1) * shakeAmp * k)
     love.graphics.scale(2)  -- G1a : monde 320x180 rendu x2 sur canvas 640x360
 
     love.graphics.setColor(0.12, 0.10, 0.14)
