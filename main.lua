@@ -778,6 +778,8 @@ local function selftest()
     assert(sprites.player:getWidth() == 384 and sprites.player:getHeight() == 48, "player sheet 8 frames de 48px")
     assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320
         and sprites.boss2:getWidth() == 320 and sprites.boss3:getWidth() == 320, "sheets ennemis 5 frames")
+    assert(sprites.wall2:getWidth() == 16 and sprites.wall3:getWidth() == 16
+        and sprites.floor_a2:getWidth() == 16 and sprites.floor_a3:getWidth() == 16, "tuiles biomes 16x16")
     assert(sprites.orb_xp:getWidth() == 12 and sprites.orb_heal:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
@@ -1099,7 +1101,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
+    for _, n in ipairs({ "player", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
+    "floor_a2", "floor_b2", "floor_c2", "wall2", "floor_a3", "floor_b3", "floor_c3", "wall3", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     sprites.playerQ = {}
@@ -1355,13 +1358,14 @@ end
 
 local function wallSeg(x, y, w, h, plain)
     if plain then love.graphics.rectangle("fill", x, y, w, h) return end
+    local wimg = sprites["wall" .. (floor == 2 and "2" or (floor == 3 and "3" or ""))]
     if h > w then
         for py = 0, h - 1, 16 do
-            love.graphics.draw(sprites.wall, x, y + py, 0, 0.5, math.min(1, (h - py) / 16))
+            love.graphics.draw(wimg, x, y + py, 0, 0.5, math.min(1, (h - py) / 16))
         end
     else
         for px = 0, w - 1, 16 do
-            love.graphics.draw(sprites.wall, x + px, y, 0, math.min(1, (w - px) / 16), 0.5)
+            love.graphics.draw(wimg, x + px, y, 0, math.min(1, (w - px) / 16), 0.5)
         end
     end
 end
@@ -1484,14 +1488,17 @@ local function drawRoom()
     love.graphics.translate(ox + (love.math.random() * 2 - 1) * shakeAmp * k, oy + (love.math.random() * 2 - 1) * shakeAmp * k)
     love.graphics.scale(2)  -- G1a : monde 320x180 rendu x2 sur canvas 640x360
 
-    love.graphics.setColor(0.12, 0.10, 0.14)
+    if floor == 2 then love.graphics.setColor(0.09, 0.10, 0.14)
+    elseif floor == 3 then love.graphics.setColor(0.14, 0.09, 0.10)
+    else love.graphics.setColor(0.12, 0.10, 0.14) end
     love.graphics.rectangle("fill", 0, 0, r.w, r.h)
     love.graphics.setColor(1, 1, 1)
+    local suf = floor == 2 and "2" or (floor == 3 and "3" or "")
     for ty = 0, r.h / 16 - 1 do
         for tx = 0, r.w / 16 - 1 do
-            local fimg = sprites.floor_a
-            if (tx * 5 + ty * 3) % 11 == 0 then fimg = sprites.floor_c
-            elseif (tx + ty) % 2 ~= 0 then fimg = sprites.floor_b end
+            local fimg = sprites["floor_a" .. suf]
+            if (tx * 5 + ty * 3) % 11 == 0 then fimg = sprites["floor_c" .. suf]
+            elseif (tx + ty) % 2 ~= 0 then fimg = sprites["floor_b" .. suf] end
             local fs = 16 / fimg:getWidth()
             love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
         end
