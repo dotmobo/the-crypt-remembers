@@ -149,6 +149,21 @@ local function dist2(a, b)
     return dx * dx + dy * dy
 end
 
+-- colonnes : pousse circulaire hors du fut (joueur, dash, ennemis)
+local COL_R = 8
+local function push_out_columns(x, y, rad, r)
+    for _, c in ipairs(r.columns) do
+        local dx, dy = x - c.x, y - c.y
+        local mr = rad + COL_R
+        local d2 = dx * dx + dy * dy
+        if d2 < mr * mr and d2 > 0.0001 then
+            local d = math.sqrt(d2)
+            x, y = c.x + dx / d * mr, c.y + dy / d * mr
+        end
+    end
+    return x, y
+end
+
 local function mk_enemy(x, y, typ)
     local st = EDATA[typ or "base"]
     local speed = st.speed
@@ -186,6 +201,7 @@ local function enter_room(r)
     end
     enemies, orbs = r.enemies or {}, r.orbs or {}
     particles = {}
+    afterimages = {}
     r.enemies, r.orbs = enemies, orbs
     drops = r.drops or {}
     r.drops = drops
@@ -332,7 +348,7 @@ local function recalc_stats()
         end
     end
     player.burnMult, player.dashIgnite, player.armorMult = 1, false, 1
-    player.novaBurn, player.thorns = false, false
+    player.novaBurn, player.thorns, player.wraith = false, false, false
     for _, s in ipairs(SYNERGIES) do
         local ok = true
         for tag, n in pairs(s.need) do
@@ -351,6 +367,7 @@ local function recalc_stats()
                 player.novaBurn = true
             elseif s.id == "wraith_step" then
                 player.dashCdMax = player.dashCdMax * 0.8
+                player.wraith = true
             elseif s.id == "spiked_ward" then
                 player.thorns = true
             end
@@ -503,7 +520,7 @@ local function do_shake(amp, dur)
 end
 local P_BLOOD, P_BLOODD, P_DUST, P_SPARK =
     { 0.76, 0.16, 0.22 }, { 0.45, 0.08, 0.13 }, { 0.42, 0.38, 0.48 }, { 1, 0.85, 0.5 }
-local function puff(x, y, n, col, spd, life, dirA, spread)
+local function puff(x, y, n, col, spd, life, dirA, spread, fx)
     if #particles > 400 then
         return
     end
@@ -512,7 +529,7 @@ local function puff(x, y, n, col, spd, life, dirA, spread)
         local v = spd * (0.4 + love.math.random() * 0.6)
         local l = life * (0.6 + love.math.random() * 0.4)
         particles[#particles + 1] =
-            { x = x, y = y, vx = math.cos(a) * v, vy = math.sin(a) * v * 0.45, life = l, max = l, col = col, sz = 1 }
+            { x = x, y = y, vx = math.cos(a) * v, vy = math.sin(a) * v * 0.45, life = l, max = l, col = col, sz = 1, fx = fx }
     end
 end
 
@@ -632,6 +649,9 @@ local function do_dash()
     local back = math.atan2(-dy, -dx)
     puff(bx, by, 10, P_DUST, 70, 0.4, back, 1.4)
     puff(bx, by, 5, P_SPARK, 120, 0.3, back, 0.8)
+    if player.wraith then
+        afterimages[#afterimages + 1] = { x = player.x, y = player.y, life = 0.22, max = 0.22, dir = player.dir }
+    end
 end
 
 local function do_nova()
@@ -641,6 +661,12 @@ local function do_nova()
     player.novaCd = player.novaCdMax
     sfx.nova:play()
     player.novaFlash = 0.3
+    if player.novaBurn then
+        for a = 0, 7 do
+            puff(player.x + math.cos(a * math.pi / 4) * 20, player.y + math.sin(a * math.pi / 4) * 12,
+                1, { 1, 1, 1 }, 20, 0.4, nil, nil, "fx_ember")
+        end
+    end
     for j = #enemies, 1, -1 do
         if dist2(enemies[j], player) < 45 * 45 then
             enemies[j].hp = enemies[j].hp - 6
@@ -796,6 +822,9 @@ local function move_player(dt, r)
         player.x = math.max(player.r, math.min(r.w - player.r, player.x + player.dashVx * dt))
         player.y = math.max(player.r, math.min(r.h - player.r, player.y + player.dashVy * dt))
         if player.dashIgnite then
+            if love.math.random() < 0.5 then
+                puff(player.x, player.y + 4, 1, { 1, 1, 1 }, 12, 0.3, nil, nil, "fx_ember")
+            end
             for _, e in ipairs(enemies) do
                 if dist2(e, player) < (e.r + player.r + 2) ^ 2 then
                     e.burn = 3
@@ -811,6 +840,8 @@ local function move_player(dt, r)
             player.fx, player.fy = dx / len, dy / len
         end
     end
+
+    player.x, player.y = push_out_columns(player.x, player.y, player.r, r)
 
     local mdx, mdy = move_dir()
     local astate = (player.dashT > 0) and "dash" or ((mdx ~= 0 or mdy ~= 0) and "walk" or "idle")
@@ -908,6 +939,9 @@ local function step_enemies(dt, r)
         if e.burn and e.burn > 0 then
             e.burn = e.burn - dt
             e.hp = e.hp - 3 * player.burnMult * dt
+            if love.math.random() < (player.burnMult > 1 and 0.3 or 0.15) then
+                puff(e.x, e.y - 2, player.burnMult > 1 and 2 or 1, { 1, 1, 1 }, 16, 0.45, nil, nil, "fx_ember")
+            end
             if e.hp <= 0 then
                 kill_enemy(i)
                 gone = true
@@ -953,12 +987,17 @@ local function step_enemies(dt, r)
                     e.y = e.y + math.sin(a) * e.speed * dt
                 end
             end
+            e.x, e.y = push_out_columns(e.x, e.y, e.r, r)
             if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
                 player.hp = player.hp - e.dmg * player.armorMult
                 do_shake(6, 0.2)
                 sfx.hurt:play()
+                if player.armorMult < 1 then
+                    puff(player.x, player.y, 6, { 1, 1, 1 }, 45, 0.35, nil, nil, "fx_spark")
+                end
                 player.invuln = 0.6
                 if player.thorns then
+                    puff((e.x + player.x) / 2, (e.y + player.y) / 2, 6, { 1, 1, 1 }, 50, 0.35, nil, nil, "fx_spike")
                     e.hp = e.hp - player.dmg
                     if e.hp <= 0 then
                         kill_enemy(i)
@@ -984,6 +1023,12 @@ local function step_pickups(dt)
             p.y = p.y + p.vy * dt
             local f = 1 - 5 * dt
             p.vx, p.vy = p.vx * f, p.vy * f
+        end
+    end
+    for i = #afterimages, 1, -1 do
+        afterimages[i].life = afterimages[i].life - dt
+        if afterimages[i].life <= 0 then
+            table.remove(afterimages, i)
         end
     end
 
@@ -1154,6 +1199,14 @@ local function selftest()
             and sprites.floor_a3:getWidth() == 32,
         "tuiles biomes 32x32"
     )
+    local cx, cy = push_out_columns(103, 100, 6, { columns = { { x = 100, y = 100 } } })
+    assert(cx == 114 and cy == 100, "pousse circulaire hors colonne")
+    local ncol = 0
+    for _, r in ipairs(gen.genFloor(1, 4242)) do
+        assert(type(r.columns) == "table" and #r.columns <= 2, "colonnes 0-2 par salle")
+        ncol = ncol + #r.columns
+    end
+    assert(ncol > 0, "au moins une salle de combat avec colonnes")
     assert(
         sprites.orb_xp:getWidth() == 12
             and sprites.orb_heal:getWidth() == 12
@@ -1257,6 +1310,10 @@ local function selftest()
     do_dash()
     step(STEP)
     assert(enemies[1] and (enemies[1].burn or 0) > 0, "burn not applied")
+    assert(#afterimages > 0, "wraith_step afterimage missing")
+    puff(0, 0, 2, { 1, 1, 1 }, 10, 0.5, nil, nil, "fx_ember")
+    step(STEP)
+    assert(#particles > 0 and particles[#particles].fx == "fx_ember", "fx particle not spawned")
     -- inventory panel: toggle pauses and resumes
     love.keypressed("i")
     assert(invOpen, "key i did not open the panel")
@@ -1661,6 +1718,8 @@ local function parse_args(args)
             check.foeshot = true
         elseif a == "--invshot" then
             check.invshot = true
+        elseif a == "--colshot" then
+            check.colshot = true
         elseif a == "--uishot" then
             check.uishot = args[i + 1]
         end
@@ -1710,6 +1769,15 @@ local function debug_scenes()
             enemies[#enemies + 1] = mk_enemy(player.x + math.cos(ang) * 46, player.y + math.sin(ang) * 30, "base")
         end
     end
+    if check.colshot then
+        for _, r in ipairs(rooms) do
+            if #r.columns > 0 then
+                enter_room(r)
+                player.x, player.y = r.columns[1].x + 30, r.columns[1].y
+                break
+            end
+        end
+    end
     if check.invshot then
         for _, id in ipairs({
             "ember_fang",
@@ -1742,6 +1810,7 @@ function love.load(args) -- args: command-line arguments after the game folder
         itemTag[it.id] = it.tags[1]
     end
     particles = {}
+    afterimages = {}
     sfx, music = require("src.audio").build()
     music.explore:setVolume(MUS_VOL)
     music.boss:setVolume(0)
@@ -2246,6 +2315,12 @@ local function draw_room()
         love.graphics.setColor(1, 1, 1)
     end
     local ps = 24 / sprites.player_idle:getHeight()
+    for _, a in ipairs(afterimages) do
+        love.graphics.setColor(0.6, 0.9, 0.85, 0.35 * a.life / a.max)
+        love.graphics.draw(sprites.player_idle, sprites.playerQ[a.dir + 1],
+            math.floor(a.x - 12), math.floor(a.y - 12), 0, ps, ps)
+    end
+    love.graphics.setColor(1, 1, 1)
     love.graphics.draw(
         player.animImg or sprites.player_idle,
         player.animQ or sprites.playerQ[3],
@@ -2255,9 +2330,21 @@ local function draw_room()
         ps,
         ps
     )
+    -- colonnes : teinte pierre par etage, dessinees au-dessus des entites
+    local ctint = ({ [1] = { 1.0, 0.97, 1.06 }, [2] = { 0.97, 1.02, 1.08 }, [3] = { 1.08, 0.97, 0.95 } })[floor]
+    love.graphics.setColor(ctint[1], ctint[2], ctint[3])
+    for _, c in ipairs(r.columns) do
+        love.graphics.draw(sprites.column, math.floor(c.x - 8), math.floor(c.y - 8))
+    end
+    love.graphics.setColor(1, 1, 1)
     for _, p in ipairs(particles) do
         love.graphics.setColor(p.col[1], p.col[2], p.col[3], math.max(0, p.life / p.max))
-        love.graphics.rectangle("fill", math.floor(p.x), math.floor(p.y), p.sz, p.sz)
+        if p.fx then
+            love.graphics.draw(sprites[p.fx .. "Q"][math.min(4, math.floor((1 - p.life / p.max) * 4) + 1)],
+                math.floor(p.x) - 4, math.floor(p.y) - 4)
+        else
+            love.graphics.rectangle("fill", math.floor(p.x), math.floor(p.y), p.sz, p.sz)
+        end
     end
     love.graphics.setColor(1, 1, 1)
     if player.novaFlash > 0 then

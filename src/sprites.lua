@@ -18,6 +18,9 @@ function M.load()
         "enemy_charger_walk",
         "enemy_splitter_idle",
         "enemy_splitter_walk",
+        "fx_ember",
+        "fx_spark",
+        "fx_spike",
         "boss",
         "boss2",
         "boss3",
@@ -42,6 +45,7 @@ function M.load()
         "bullet_e",
         "chest",
         "exit",
+        "column",
     }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
@@ -75,6 +79,12 @@ function M.load()
         end
     end
     sprites.q = {}
+    for _, n in ipairs({ "fx_ember", "fx_spark", "fx_spike" }) do
+        sprites[n .. "Q"] = {}
+        for i = 0, 3 do
+            sprites[n .. "Q"][i + 1] = love.graphics.newQuad(i * 8, 0, 8, 8, sprites[n]:getWidth(), sprites[n]:getHeight())
+        end
+    end
     for _, n in ipairs({ "boss", "boss2", "boss3" }) do
         local img = sprites[n]
         sprites.q[n] = {}
