@@ -1768,8 +1768,10 @@ local function selftest()
     assert(levelSel == 3, "stick left should move the selection")
     pad = nil
     padNavT = 0 -- sinon le cooldown résiduel avalerait le premier pas du test stick du titre
-    pick_upgrade(1)
+    local want = levelup.opts[levelSel].id
+    love.keypressed("space")
     assert(levelup == nil and pending == 0, "choice did not close")
+    assert(player.upgrades[#player.upgrades] == want, "space should confirm the selected card")
     -- dash verrouille jusqu'a dash_core, puis accorde i-frames et deplacement
     do_dash()
     assert(player.dashT == 0, "dash triggered while locked")
@@ -2864,6 +2866,8 @@ function love.keypressed(key, scancode)
             levelSel = levelSel == 1 and 3 or levelSel - 1
         elseif key == "right" then
             levelSel = levelSel % 3 + 1
+        elseif key == "space" or key == "enter" then
+            pick_upgrade(levelSel)
         end
         return
     end
@@ -3082,7 +3086,7 @@ local function draw_menu()
         love.graphics.setColor(0.8, 0.8, 0.85)
         local lines = {
             { "MOVE: WASD / ZQSD / ARROWS", "LEFT STICK / DPAD" },
-            { "LEVEL UP: 1-3 / ARROWS", "DPAD L-R / STICK / A" },
+            { "LEVEL UP: 1-3 / ARROWS + SPACE", "DPAD L-R / STICK / A" },
             { "DASH: SPACE", "A" },
             { "NOVA: E", "X" },
             { "INVENTORY: I / TAB", "B" },
@@ -3474,7 +3478,7 @@ local function draw_room()
             love.graphics.rectangle("fill", cx + 48, cy + 62, cw - 96, 3)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("1-3 / ARROWS / PAD: LEFT-RIGHT + A", 0, 252, W, "center")
+        love.graphics.printf("1-3 / ARROWS + SPACE / PAD: LEFT-RIGHT + A", 0, 252, W, "center")
         love.graphics.setFont(fontMain)
     end
 
