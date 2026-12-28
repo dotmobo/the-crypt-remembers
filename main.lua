@@ -1572,6 +1572,9 @@ local function selftest()
     for k in pairs(meta.upg) do
         meta.upg[k] = 0 -- les rangs meta du joueur ne doivent pas polluer les asserts absolus
     end
+    -- idem pour les déblocages et les kills du joueur : le selftest part d'une méta vierge
+    meta.unl = { dash = false, nova = false, shop = false }
+    meta.bossKills = 0
     local function thaw()
         for _ = 1, 8 do
             step(STEP)
