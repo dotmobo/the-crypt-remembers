@@ -2877,8 +2877,6 @@ local function draw_menu()
         local hell = meta.cleared
         love.graphics.setColor(hell and 0.9 or 0.85, hell and 0.3 or 0.75, hell and 0.25 or 0.95)
         love.graphics.printf("The Crypt Remembers", 0, 40, W, "center")
-        love.graphics.setColor(1, hell and 0.55 or 1, hell and 0.45 or 1)
-        love.graphics.draw(sprites.player_idle, sprites.playerQ[3], W / 2 - 24, 88)
         for i = 1, #TITLE_ITEMS do
             if i == menuSel then
                 love.graphics.setColor(0.95, hell and 0.45 or 0.85, hell and 0.2 or 0.55)
@@ -2893,7 +2891,7 @@ local function draw_menu()
             love.graphics.printf(
                 i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "),
                 0,
-                168 + (i - 1) * 30,
+                104 + (i - 1) * 30,
                 W,
                 "center"
             )
