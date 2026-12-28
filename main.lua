@@ -180,14 +180,14 @@ local MUS_VOL = 0.55
 
 -- Fragments narratifs (STORY.md v0) : textes cryptiques via un overlay unique ; anglais en jeu
 local LORE = {
-    F01 = "You woke without a name. The crypt kept yours.",
-    F02 = "Offerings left here were never taken. They were returned.",
+    F01 = "You woke nameless. The crypt kept yours.",
+    F02 = "Offerings left here were returned, not taken.",
     F03 = "The faithful did not die. They remained.",
     F04 = "Do not pray. It answers prayers here.",
-    F08 = "THE LAST CONFESSOR - You came back. You always come back.",
-    F08B = "THE BELL-KEEPER - The bell tolls for those who remain.",
-    F08A = "THE ACOLYTE - I buried you once. I will bury you again.",
-    F10 = "Every soul you carried was a name you had forgotten. One of them was yours.",
+    F08 = "THE LAST CONFESSOR - You always come back.",
+    F08B = "THE BELL-KEEPER - The bell tolls for you.",
+    F08A = "THE ACOLYTE - Buried you once. Will again.",
+    F10 = "Souls carried, names forgotten. One was yours.",
 }
 local EPITAPHS = {
     "The crypt keeps what it is given.",
@@ -289,16 +289,16 @@ local function enter_room(r)
     musicTarget = ((r.type == "boss" or (inferno and r.type == "fight")) and not r.cleared) and 1 or 0
     if r.type == "boss" and not r.cleared then
         if floor == MAXFLOOR then
-            set_lore(LORE.F08, 5)
+            set_lore(LORE.F08, 3)
         elseif floor == 2 then
-            set_lore(LORE.F08B, 5)
+            set_lore(LORE.F08B, 3)
         elseif floor == 1 then
-            set_lore(LORE.F08A, 5)
+            set_lore(LORE.F08A, 3)
         end
     end
     if r.lore and not r.loreDone then
         r.loreDone = true
-        set_lore(LORE[r.lore], 4.5)
+        set_lore(LORE[r.lore], 3)
     end
     enemies, orbs = r.enemies or {}, r.orbs or {}
     particles = {}
@@ -551,7 +551,7 @@ local function give_item(id)
                 -- nom de l'objet en tete de banniere (les ids sont deja des noms lisibles)
                 txt = (id:gsub("_", " ")):upper() .. " — " .. txt
             end
-            set_lore(txt, 4)
+            set_lore(txt, 2.5)
             break
         end
     end
@@ -685,7 +685,7 @@ local function reset()
     end
     new_floor()
     if not inferno then
-        set_lore(LORE.F01, 5)
+        set_lore(LORE.F01, 3)
     end
 end
 
@@ -3078,9 +3078,12 @@ local function draw_room()
     end
 
     if loreT < loreDur then
-        love.graphics.setColor(0.9, 0.85, 0.95, math.min(1, loreT / 0.6, (loreDur - loreT) / 0.6))
-        love.graphics.printf(loreText, 80, 32, W - 160, "center")
+        -- narration légère : petite police en bas, fondu rapide, le gameplay reste visible
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(0.9, 0.85, 0.95, math.min(1, loreT / 0.4, (loreDur - loreT) / 0.4))
+        love.graphics.printf(loreText, 130, 348, W - 260, "center")
         love.graphics.setColor(1, 1, 1)
+        love.graphics.setFont(fontMain)
     end
 
     if invOpen then
