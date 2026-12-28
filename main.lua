@@ -22,6 +22,9 @@ local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, 
 -- dead/victory/invOpen/pauseOpen/levelup : mutuellement exclusifs par construction (guards de keypressed et de step)
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 local inferno, infernoScore, infZone = false, 0, 0
+local ichests = {} -- coffres à item au sol, lâchés par les morts en enfer
+-- taux de coffre à item en enfer : normal vs boss (le selftest force le normal à 1)
+local INF_DROP = { boss = 0.4, normal = 0.04 }
 
 local usingPad = false -- dernier peripherique d'entree utilise : les indices affichent ses touches
 local function hint(kb, pad)
@@ -551,7 +554,10 @@ local function give_item(id)
                 -- nom de l'objet en tete de banniere (les ids sont deja des noms lisibles)
                 txt = (id:gsub("_", " ")):upper() .. " — " .. txt
             end
-            set_lore(txt, 2.5)
+            -- pas de narration au ramassage en enfer : le mode se passe de texte
+            if not inferno then
+                set_lore(txt, 2.5)
+            end
             break
         end
     end
@@ -683,6 +689,7 @@ local function reset()
     runKills, endHandled, justCleared = 0, false, false
     infernoScore = 0
     infZone = 0
+    ichests = {}
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     -- pause -> titre -> nouveau run : la musique laissée en pause par le menu reste morte sinon
@@ -789,7 +796,14 @@ local function kill_enemy(j)
         musicTarget = 0
     end -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
-    if e.boss then
+    if inferno then
+        -- en enfer : n'importe qui peut laisser un coffre à item au sol ;
+        -- les boss le lâchent nettement plus souvent
+        local rate = e.boss and INF_DROP.boss or INF_DROP.normal
+        if love.math.random() < rate then
+            ichests[#ichests + 1] = { x = e.x, y = e.y }
+        end
+    elseif e.boss then
         -- mort du boss : un coffre apparaît à sa place (boss3 = Acolyte : nova_core garanti)
         cur.chest = true
         cur.chestBoss = true
@@ -1473,6 +1487,18 @@ local function step(dt)
 
     step_pickups(dt)
 
+    -- coffres d'enfer : au contact, item aléatoire (pool sans bossDrop ni doublons)
+    for i = #ichests, 1, -1 do
+        local c = ichests[i]
+        if dist2(player, c) < 225 then
+            table.remove(ichests, i)
+            local id = random_item()
+            if id then
+                give_item(id)
+            end
+        end
+    end
+
     -- floor exit
     if r.exit and dist2(player, r.exit) < 64 then
         if floor < MAXFLOOR then
@@ -2011,6 +2037,19 @@ local function selftest()
         end
     end
     assert(nboss == 0 and #enemies > 0, "zone 1 should spawn a pack without boss")
+
+    -- coffre à item : taux forcé à 1 pour le test, au contact l'objet entre dans l'inventaire
+    INF_DROP.normal = 1
+    local nIt, nCh = #player.itemList, 0
+    kill_enemy(1)
+    nCh = #ichests
+    assert(nCh >= 1, "inferno kill should drop a chest at rate 1")
+    player.x, player.y = ichests[nCh].x, ichests[nCh].y
+    freezeT = 0
+    step(STEP)
+    assert(#ichests == nCh - 1, "chest should be consumed on contact")
+    assert(#player.itemList == nIt + 1, "chest should grant one item")
+    INF_DROP.normal = 0.04
     player.x, player.y = cur.zw * 3 + cur.zw / 2, cur.zh * 2 + cur.zh / 2
     step(STEP)
     nboss = 0
@@ -2920,6 +2959,9 @@ local function draw_room()
         -- coffre de boss (mort de boss) vs coffre tresor : source 32x32 -> 16x16 a l'ecran
         local img = r.chestBoss and sprites["boss-chest"] or sprites.chest
         love.graphics.draw(img, cp.x - 8, cp.y - 8, 0, 0.5, 0.5)
+    end
+    for _, c in ipairs(ichests) do
+        love.graphics.draw(sprites["boss-chest"], c.x - 8, c.y - 8, 0, 0.5, 0.5)
     end
     if r.exit then
         -- art 32x32 avec marges interieures (porte utile 22x28) : scale 1 pour la taille visible
