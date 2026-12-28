@@ -21,6 +21,7 @@ local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles, afterimages
 -- dead/victory/invOpen/pauseOpen/levelup : mutuellement exclusifs par construction (guards de keypressed et de step)
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
+local inferno, infernoScore = false, 0
 
 local UPGRADES = {
     {
@@ -72,7 +73,7 @@ local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2
 
 -- Méta : monnaie (âmes) + améliorations permanentes achetées entre les runs.
 -- Les rangs sont appliqués par recalc_stats() aux stats de base (seul écrivain).
-local meta = { souls = 0, upg = {}, fullscreen = false, cleared = false }
+local meta = { souls = 0, upg = {}, fullscreen = false, cleared = false, best = 0 }
 local META_UPG = {
     {
         id = "vit",
@@ -195,7 +196,7 @@ local function set_lore(t, dur)
 end
 local endLine
 local justCleared = false
-local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "OPTIONS", "QUIT" }
+local TITLE_ITEMS = { "START", "ENFER", "HOW TO PLAY", "UPGRADES", "OPTIONS", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 
 local function dist2(a, b)
@@ -244,10 +245,43 @@ local function mk_enemy(x, y, typ)
     return m
 end
 
+-- boss de l'étage : cycle de 3 pour les étages infinis du mode ENFER (1→Acolyte, 2→Bell, 3→Confessor)
+local function boss_kind(f)
+    local b = (f - 1) % 3
+    return b == 0 and "boss3" or (b == 1 and "boss2" or "boss")
+end
+
+local function mk_boss(x, y, bk)
+    local b2 = bk == "boss2"
+    local b3 = bk == "boss3"
+    local e = {
+        x = x,
+        y = y,
+        r = 10,
+        hp = 50 + floor * 30,
+        speed = b3 and 24 or (b2 and 26 or 32),
+        dmg = b3 and 10 or (b2 and 12 or 15),
+        boss = true,
+        boss2 = b2 or nil,
+        boss3 = b3 or nil,
+        maxhp = 50 + floor * 30,
+        mode = "chase",
+        t = 1.5,
+        next = b2 and "peal" or "ring",
+        tx = 0,
+        ty = 0,
+        vx = 0,
+        vy = 0,
+    }
+    -- les boss peuvent être dessinés avant leur premier update : anim par défaut
+    e.animImg, e.animQ = sprites[bk .. "_idle"], sprites[bk .. "IdleQ"][3]
+    return e
+end
+
 local function enter_room(r)
     cur = r
     r.entered = true
-    musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
+    musicTarget = ((r.type == "boss" or (inferno and r.type == "fight")) and not r.cleared) and 1 or 0
     if r.type == "boss" and not r.cleared then
         if floor == MAXFLOOR then
             set_lore(LORE.F08, 5)
@@ -306,31 +340,12 @@ local function enter_room(r)
                 end
                 enemies[#enemies + 1] = mk_enemy(x, y, typ)
             end
+            if inferno then
+                -- mode ENFER : un boss de plus dans chaque salle de combat (cycle par étage)
+                enemies[#enemies + 1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
+            end
         elseif r.type == "boss" then
-            local b2 = floor == 2
-            local b3 = floor == 1
-            enemies[1] = {
-                x = r.w / 2,
-                y = r.h / 2,
-                r = 10,
-                hp = 50 + floor * 30,
-                speed = b3 and 24 or (b2 and 26 or 32),
-                dmg = b3 and 10 or (b2 and 12 or 15),
-                boss = true,
-                boss2 = b2 or nil,
-                boss3 = b3 or nil,
-                maxhp = 50 + floor * 30,
-                mode = "chase",
-                t = 1.5,
-                next = b2 and "peal" or "ring",
-                tx = 0,
-                ty = 0,
-                vx = 0,
-                vy = 0,
-            }
-            -- les boss peuvent être dessinés avant leur premier update : anim par défaut comme mk_enemy
-            local bn = enemies[1].boss3 and "boss3" or (enemies[1].boss2 and "boss2" or "boss")
-            enemies[1].animImg, enemies[1].animQ = sprites[bn .. "_idle"], sprites[bn .. "IdleQ"][3]
+            enemies[1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
             enemies[2] = mk_enemy(r.w - 20, 20)
             enemies[3] = mk_enemy(20, r.h - 20)
         end
@@ -500,6 +515,10 @@ local function meta_load()
             if c then
                 meta.cleared = c == "1"
             end
+            local b = line:match("^best=(%d+)$")
+            if b then
+                meta.best = tonumber(b)
+            end
             local raw = line:match("^upg=([%d,]+)$")
             local u = {}
             for d in (raw or ""):gmatch("%d+") do
@@ -527,6 +546,8 @@ local function meta_save()
             .. (meta.fullscreen and "1" or "0")
             .. "\ncleared="
             .. (meta.cleared and "1" or "0")
+            .. "\nbest="
+            .. meta.best
             .. "\n"
     )
 end
@@ -581,6 +602,7 @@ local function reset()
     player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     runKills, endHandled, justCleared = 0, false, false
+    infernoScore = 0
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     -- pause -> titre -> nouveau run : la musique laissée en pause par le menu reste morte sinon
@@ -611,12 +633,18 @@ end
 
 local function title_activate()
     if menuSel == 1 then
+        inferno = false
         start_run()
     elseif menuSel == 2 then
-        mode = "help"
+        if meta.cleared then -- ENFER grisée tant que la campagne n'est pas finie
+            inferno = true
+            start_run()
+        end
     elseif menuSel == 3 then
-        mode, shopSel = "shop", 1
+        mode = "help"
     elseif menuSel == 4 then
+        mode, shopSel = "shop", 1
+    elseif menuSel == 5 then
         mode = "options"
     else
         love.event.quit()
@@ -664,6 +692,9 @@ end
 local function kill_enemy(j)
     local e = enemies[j]
     runKills = runKills + 1
+    if inferno then
+        infernoScore = infernoScore + (e.boss and 50 or 1)
+    end
     sfx.kill:play()
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     if player.kiln then
@@ -1301,11 +1332,11 @@ local function step(dt)
 
     -- floor exit
     if r.exit and dist2(player, r.exit) < 64 then
-        if floor >= MAXFLOOR then
-            victory = true
-        else
+        if inferno or floor < MAXFLOOR then
             floor = floor + 1
             new_floor()
+        else
+            victory = true
         end
     end
 
@@ -1315,6 +1346,9 @@ local function step(dt)
         if victory and not meta.cleared then
             meta.cleared = true -- première victoire : débloque les rangs méta à jamais
             justCleared = true
+        end
+        if inferno and infernoScore > meta.best then
+            meta.best = infernoScore
         end
         meta_save()
         endLine = victory and LORE.F10 or EPITAPHS[love.math.random(#EPITAPHS)]
@@ -1794,19 +1828,48 @@ local function selftest()
     kill_enemy(1)
     assert(#enemies == 2, "splitter did not split")
     -- contact damage kills the player (isolated from doors and exit)
-    player.x, player.y = cur.w / 2, cur.h / 2
+    -- run fraîche : une mort accidentelle dans les sections au-dessus (charger 120 steps)
+    -- peut déjà avoir posé endHandled ; sans reset la mort de ce step ne bankait rien
+    reset()
     cur.cleared, cur.exit = false, nil
-    for i = #enemies, 1, -1 do
-        enemies[i] = nil
-    end
+    player.x, player.y = cur.w / 2, cur.h / 2
     enemies[1] = { x = player.x, y = player.y, r = 5, hp = 100, speed = 0, dmg = 8 }
     player.hp = 1
     player.invuln = 0
+    -- mode ENFER : la mort met à jour le record méta ; thaw consomme 8 steps, le flag
+    -- doit être posé avant sinon le bloc de fin part avec inferno faux
+    inferno = true
+    infernoScore = 77
     thaw()
     step(STEP)
     assert(dead, "contact damage did not kill")
     -- meta: souls banked at run end, save file round-trips
     assert(endHandled, "run end not handled")
+    assert(meta.best == 77, "inferno death did not update best score")
+    inferno = false
+    infernoScore = 0
+    meta.best = 0
+    -- mode ENFER : chaque salle de combat spawn un boss de plus ; un boss tué rapporte 50
+    local fr = { type = "fight", w = 240, h = 240, count = 2, columns = {}, gx = 0, gy = 0, doors = {} }
+    inferno = true
+    infernoScore = 0
+    enter_room(fr)
+    local nboss = 0
+    for _, e in ipairs(enemies) do
+        if e.boss then
+            nboss = nboss + 1
+        end
+    end
+    assert(nboss == 1, "inferno fight room missing boss")
+    for j = #enemies, 1, -1 do
+        if enemies[j].boss then
+            kill_enemy(j)
+            break
+        end
+    end
+    assert(infernoScore == 50, "boss kill should score 50 in inferno")
+    inferno = false
+    infernoScore = 0
     assert(meta.souls > 0, "no souls banked")
     meta.upg.vit = 2
     love.filesystem.write("metatest.json", "souls=" .. meta.souls .. "\nupg=" .. meta_upg_str() .. "\n")
@@ -1972,6 +2035,8 @@ local function parse_args(args)
             check.colshot = true
         elseif a == "--shopshot" then
             check.shopshot = true
+        elseif a == "--infernoshot" then
+            check.infernoshot = true
         elseif a == "--uishot" then
             check.uishot = args[i + 1]
         end
@@ -2032,6 +2097,18 @@ local function debug_scenes()
     end
     if check.shopshot then
         mode, shopSel = "shop", 1
+    end
+    if check.infernoshot then
+        -- ENFER : salle de combat avec son boss + score affiché au HUD
+        inferno = true
+        infernoScore = 1234
+        for _, r in ipairs(rooms) do
+            if r.type == "fight" then
+                enter_room(r)
+                player.x, player.y = r.w / 2, r.h - 24
+                break
+            end
+        end
     end
     if check.invshot then
         for _, id in ipairs({
@@ -2324,16 +2401,19 @@ local function draw_menu()
         love.graphics.setColor(1, 1, 1)
         love.graphics.draw(sprites.player_idle, sprites.playerQ[3], W / 2 - 24, 88)
         for i = 1, #TITLE_ITEMS do
-            if i == menuSel then
+            if i == menuSel and (i ~= 2 or meta.cleared) then
                 love.graphics.setColor(0.95, 0.85, 0.55)
             else
                 love.graphics.setColor(0.55, 0.55, 0.62)
             end
             local label = TITLE_ITEMS[i]
+            if i == 2 and meta.best > 0 then
+                label = label .. "  BEST " .. meta.best
+            end
             love.graphics.printf(
                 i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "),
                 0,
-                168 + (i - 1) * 30,
+                152 + (i - 1) * 28,
                 W,
                 "center"
             )
@@ -2664,19 +2744,21 @@ local function draw_room()
         love.graphics.draw(sprites["drop_" .. (itemTag[id] or "armor")], ix, 36, 0, 0.5, 0.5)
         ix = ix + 12
     end
-    love.graphics.printf(
-        ("Lv %d  Floor %d/%d  %d:%02d"):format(
-            player.level,
-            floor,
-            MAXFLOOR,
-            math.floor(time / 60),
-            math.floor(time % 60)
-        ),
-        0,
-        8,
-        W - 12,
-        "right"
-    )
+    local hud = inferno
+            and ("Lv %d  Floor %d  %d:%02d"):format(
+                player.level,
+                floor,
+                math.floor(time / 60),
+                math.floor(time % 60)
+            )
+            or ("Lv %d  Floor %d/%d  %d:%02d"):format(
+                player.level,
+                floor,
+                MAXFLOOR,
+                math.floor(time / 60),
+                math.floor(time % 60)
+            )
+    love.graphics.printf(hud, 0, 8, W - 12, "right")
     love.graphics.setColor(0.85, 0.75, 0.95)
     love.graphics.print("Souls " .. meta.souls, 12, 12)
     draw_orb(44, 316, 30, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
@@ -2690,6 +2772,11 @@ local function draw_room()
     love.graphics.rectangle("fill", 218, 334, 204, 12)
     love.graphics.setColor(0.85, 0.7, 0.25)
     love.graphics.rectangle("fill", 220, 336, 200 * math.max(0, math.min(1, player.xp / player.xpNext)), 8)
+    if inferno then
+        -- score ENFER en bas à gauche : la rangée du haut est pleine (souls + HUD + minimap)
+        love.graphics.setColor(0.95, 0.85, 0.55)
+        love.graphics.print("SCORE " .. infernoScore, 12, 334)
+    end
     -- minimap: current room white, visited grey, unknown dark
     for _, rm in ipairs(rooms) do
         love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
@@ -2802,12 +2889,12 @@ local function draw_room()
         love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 30, W, "center")
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
         love.graphics.printf(
-            ("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
+            ("Survived %d:%02d  -  Level %d  -  Floor %d%s"):format(
                 math.floor(time / 60),
                 math.floor(time % 60),
                 player.level,
                 floor,
-                MAXFLOOR
+                inferno and ("  SCORE " .. infernoScore) or ("/" .. MAXFLOOR)
             ),
             0,
             H / 2 - 6,
@@ -2822,6 +2909,7 @@ local function draw_room()
         if victory and justCleared then
             love.graphics.setColor(0.95, 0.85, 0.55)
             love.graphics.printf("UPGRADES UNLOCKED — VISIT THE UPGRADES MENU", 0, H / 2 + 66, W, "center")
+            love.graphics.printf("ENFER UNLOCKED — NEW MODE AT TITLE", 0, H / 2 + 82, W, "center")
         end
     end
 
