@@ -2400,15 +2400,17 @@ end
 
 local function draw_menu()
     if mode == "title" then
-        love.graphics.setColor(0.85, 0.75, 0.95)
+        -- après la première victoire le menu prend des couleurs d'enfer
+        local hell = meta.cleared
+        love.graphics.setColor(hell and 0.9 or 0.85, hell and 0.3 or 0.75, hell and 0.25 or 0.95)
         love.graphics.printf("The Crypt Remembers", 0, 40, W, "center")
-        love.graphics.setColor(1, 1, 1)
+        love.graphics.setColor(1, hell and 0.55 or 1, hell and 0.45 or 1)
         love.graphics.draw(sprites.player_idle, sprites.playerQ[3], W / 2 - 24, 88)
         for i = 1, #TITLE_ITEMS do
             if i == menuSel then
-                love.graphics.setColor(0.95, 0.85, 0.55)
+                love.graphics.setColor(0.95, hell and 0.45 or 0.85, hell and 0.2 or 0.55)
             else
-                love.graphics.setColor(0.55, 0.55, 0.62)
+                love.graphics.setColor(hell and 0.62 or 0.55, hell and 0.45 or 0.55, hell and 0.45 or 0.62)
             end
             local label = TITLE_ITEMS[i]
             if i == 1 then
@@ -2429,7 +2431,7 @@ local function draw_menu()
             )
         end
         love.graphics.setFont(panelFont)
-        love.graphics.setColor(0.6, 0.6, 0.7)
+        love.graphics.setColor(hell and 0.75 or 0.6, hell and 0.4 or 0.6, hell and 0.38 or 0.7)
         love.graphics.printf("SOULS " .. meta.souls, 0, 316, W, "center")
         love.graphics.setColor(0.4, 0.4, 0.46)
         love.graphics.printf("W/S: SELECT   SPACE: CONFIRM   ESC: QUIT", 0, 336, W, "center")
