@@ -1984,7 +1984,7 @@ local function debug_scenes()
         for _, r in ipairs(rooms) do
             if #r.columns > 0 then
                 enter_room(r)
-                player.x, player.y = r.columns[1].x + 30, r.columns[1].y
+                player.x, player.y = r.columns[1].x, r.columns[1].y + 20
                 break
             end
         end
@@ -2519,60 +2519,66 @@ local function draw_room()
     for _, b in ipairs(ebullets) do
         love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5)
     end
-    for _, e in ipairs(enemies) do
-        local img = e.animImg
-        if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
-            love.graphics.setColor(2.5, 2.5, 2.5)
-        elseif e.mode == "charge" then
-            love.graphics.setColor(1.6, 0.8, 0.5)
-        else
-            love.graphics.setColor(1, 1, 1)
-        end
-        local fw = e.boss and 48 or 24
-        local s = fw / img:getHeight()
-        love.graphics.draw(
-            img,
-            e.animQ,
-            math.floor(e.x - fw / 2),
-            math.floor(e.y - fw / 2),
-            0,
-            s,
-            s
-        )
-    end
-    if player.dashT > 0 then
-        love.graphics.setColor(1.8, 1.8, 1.8)
-    else
-        love.graphics.setColor(1, 1, 1)
-    end
-    local ps = 24 / sprites.player_idle:getHeight()
-    for _, a in ipairs(afterimages) do
-        love.graphics.setColor(0.6, 0.9, 0.85, 0.35 * a.life / a.max)
-        love.graphics.draw(
-            sprites.player_idle,
-            sprites.playerQ[a.dir + 1],
-            math.floor(a.x - 12),
-            math.floor(a.y - 12),
-            0,
-            ps,
-            ps
-        )
-    end
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.draw(
-        player.animImg or sprites.player_idle,
-        player.animQ or sprites.playerQ[3],
-        math.floor(player.x - 12),
-        math.floor(player.y - 12),
-        0,
-        ps,
-        ps
-    )
-    -- colonnes : teinte pierre par etage, dessinees au-dessus des entites
+    -- 2.5D : entites et colonnes dans un seul passe trie par y de pied ; une colonne
+    -- derivee devant une entite dont le pied y est plus petit, derriere sinon
     local ctint = ({ [1] = { 1.0, 0.97, 1.06 }, [2] = { 0.97, 1.02, 1.08 }, [3] = { 1.08, 0.97, 0.95 } })[floor]
-    love.graphics.setColor(ctint[1], ctint[2], ctint[3])
+    local drawlist = {}
     for _, c in ipairs(r.columns) do
-        love.graphics.draw(sprites.column, math.floor(c.x - 16), math.floor(c.y - 16))
+        drawlist[#drawlist + 1] = { y = c.y, c = c }
+    end
+    for _, e in ipairs(enemies) do
+        drawlist[#drawlist + 1] = { y = e.y, e = e }
+    end
+    drawlist[#drawlist + 1] = { y = player.y }
+    table.sort(drawlist, function(a, b)
+        if a.y ~= b.y then
+            return a.y < b.y
+        end
+        return a.c ~= nil
+    end)
+    for _, d in ipairs(drawlist) do
+        if d.c then
+            love.graphics.setColor(ctint[1], ctint[2], ctint[3])
+            love.graphics.draw(sprites.column, math.floor(d.c.x - 16), math.floor(d.c.y - 16))
+            love.graphics.setColor(1, 1, 1)
+        elseif d.e then
+            local e = d.e
+            local img = e.animImg
+            if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
+                love.graphics.setColor(2.5, 2.5, 2.5)
+            elseif e.mode == "charge" then
+                love.graphics.setColor(1.6, 0.8, 0.5)
+            else
+                love.graphics.setColor(1, 1, 1)
+            end
+            local fw = e.boss and 48 or 24
+            local s = fw / img:getHeight()
+            love.graphics.draw(img, e.animQ, math.floor(e.x - fw / 2), math.floor(e.y - fw / 2), 0, s, s)
+        else
+            local ps = 24 / sprites.player_idle:getHeight()
+            for _, a in ipairs(afterimages) do
+                love.graphics.setColor(0.6, 0.9, 0.85, 0.35 * a.life / a.max)
+                love.graphics.draw(
+                    sprites.player_idle,
+                    sprites.playerQ[a.dir + 1],
+                    math.floor(a.x - 12),
+                    math.floor(a.y - 12),
+                    0,
+                    ps,
+                    ps
+                )
+            end
+            love.graphics.setColor(1, 1, 1)
+            love.graphics.draw(
+                player.animImg or sprites.player_idle,
+                player.animQ or sprites.playerQ[3],
+                math.floor(player.x - 12),
+                math.floor(player.y - 12),
+                0,
+                ps,
+                ps
+            )
+        end
     end
     love.graphics.setColor(1, 1, 1)
     for _, p in ipairs(particles) do
