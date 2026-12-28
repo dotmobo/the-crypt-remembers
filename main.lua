@@ -2504,7 +2504,8 @@ local function draw_room()
         love.graphics.draw(img, cp.x - 8, cp.y - 8, 0, 0.5, 0.5)
     end
     if r.exit then
-        love.graphics.draw(sprites.exit, r.exit.x - 8, r.exit.y - 8, 0, 0.5, 0.5)
+        -- art 32x32 avec marges interieures (porte utile 22x28) : scale 1 pour la taille visible
+        love.graphics.draw(sprites.exit, r.exit.x - 16, r.exit.y - 16)
     end
     for _, o in ipairs(orbs) do
         love.graphics.draw(o.heal and sprites.orb_heal or sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5)
