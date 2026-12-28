@@ -821,6 +821,18 @@ local function move_dir()
         if math.abs(jy) > 0.25 then
             dy = dy + jy
         end
+        if pad:isDown(12) then -- dpad : meme effet que le stick, en digital
+            dy = dy - 1
+        end
+        if pad:isDown(13) then
+            dy = dy + 1
+        end
+        if pad:isDown(14) then
+            dx = dx - 1
+        end
+        if pad:isDown(15) then
+            dx = dx + 1
+        end
     end
     return dx, dy
 end
@@ -1965,6 +1977,13 @@ local function selftest()
     pad = { getAxes = function() return 0, 1 end }
     pad_menu_nav(0.016)
     assert(menuSel == 2, "stick down should move menu selection after re-flick")
+    -- en jeu : le dpad marche comme le stick pour bouger
+    pad = { getAxes = function() return 0, 0 end, isDown = function(_, b) return b == 13 end }
+    local mdx, mdy = move_dir()
+    assert(mdx == 0 and mdy == 1, "dpad down should move in game")
+    pad = { getAxes = function() return -1, 0 end, isDown = function() return false end }
+    mdx, mdy = move_dir()
+    assert(mdx == -1 and mdy == 0, "stick left should move in game")
     pad = nil
     mode = "play"
     -- narratif : chaque objet a son lore ; la salle au trésor déclenche son inscription ;
@@ -2494,7 +2513,7 @@ local function draw_menu()
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.8, 0.8, 0.85)
         local lines = {
-            { "MOVE: WASD / ZQSD / ARROWS", "LEFT STICK" },
+            { "MOVE: WASD / ZQSD / ARROWS", "LEFT STICK / DPAD" },
             { "DASH: SPACE", "A" },
             { "NOVA: E", "X" },
             { "INVENTORY: I / TAB", "B" },
