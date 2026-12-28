@@ -288,7 +288,7 @@ local function mk_enemy(x, y, typ)
     return m
 end
 
--- boss de l'étage : cycle de 3 pour les étages infinis du mode ENFER (1→Acolyte, 2→Bell, 3→Confessor)
+-- boss de l'étage : cycle de 3 sprites (1→boss3, 2→boss2, 3→boss) ; l'étage 4 réunît les trois
 local function boss_kind(f)
     local b = (f - 1) % 3
     return b == 0 and "boss3" or (b == 1 and "boss2" or "boss")
