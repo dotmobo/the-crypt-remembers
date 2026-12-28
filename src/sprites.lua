@@ -22,7 +22,8 @@ function M.load()
         "fx_spark",
         "fx_spike",
         "boss",
-        "boss2",
+        "boss2_idle",
+        "boss2_walk",
         "boss3_idle",
         "boss3_walk",
         "floor_a",
@@ -79,16 +80,18 @@ function M.load()
                 love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_walk"]:getWidth(), 48)
         end
     end
-    -- boss3 (Acolyte) exporté en 8 directions comme les ennemis, frames 64x64
-    sprites.boss3IdleQ = {}
-    for i = 0, 7 do
-        sprites.boss3IdleQ[i + 1] =
-            love.graphics.newQuad(i * 64, 0, 64, 64, sprites.boss3_idle:getWidth(), 64)
-    end
-    sprites.boss3WalkQ = {}
-    for i = 0, 63 do
-        sprites.boss3WalkQ[i + 1] =
-            love.graphics.newQuad(i * 64, 0, 64, 64, sprites.boss3_walk:getWidth(), 64)
+    -- boss3 (Acolyte) et boss2 (Bell-Keeper) exportés en 8 directions comme les ennemis, frames 64x64
+    for _, n in ipairs({ "boss3", "boss2" }) do
+        sprites[n .. "IdleQ"] = {}
+        for i = 0, 7 do
+            sprites[n .. "IdleQ"][i + 1] =
+                love.graphics.newQuad(i * 64, 0, 64, 64, sprites[n .. "_idle"]:getWidth(), 64)
+        end
+        sprites[n .. "WalkQ"] = {}
+        for i = 0, 63 do
+            sprites[n .. "WalkQ"][i + 1] =
+                love.graphics.newQuad(i * 64, 0, 64, 64, sprites[n .. "_walk"]:getWidth(), 64)
+        end
     end
     sprites.q = {}
     for _, n in ipairs({ "fx_ember", "fx_spark", "fx_spike" }) do
@@ -97,7 +100,7 @@ function M.load()
             sprites[n .. "Q"][i + 1] = love.graphics.newQuad(i * 8, 0, 8, 8, sprites[n]:getWidth(), sprites[n]:getHeight())
         end
     end
-    for _, n in ipairs({ "boss", "boss2" }) do
+    for _, n in ipairs({ "boss" }) do
         local img = sprites[n]
         sprites.q[n] = {}
         local fw = img:getWidth() / 5

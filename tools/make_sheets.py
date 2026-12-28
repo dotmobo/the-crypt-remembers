@@ -9,7 +9,7 @@ SPR = os.path.join(os.path.dirname(__file__), "..", "assets", "sprites")
 TARGETS = [
     ("enemy_base", 34), ("enemy_runner", 34), ("enemy_tank", 37),
     ("enemy_spitter", 40), ("enemy_charger", 36), ("enemy_splitter", 36),
-    ("boss", 48), ("boss2", 48),
+    ("boss", 48),
 ]
 FRAMES = 5
 

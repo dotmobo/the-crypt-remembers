@@ -327,9 +327,10 @@ local function enter_room(r)
                 vx = 0,
                 vy = 0,
             }
-            -- le boss3 peut être dessiné avant son premier update : anim par défaut comme mk_enemy
-            if enemies[1].boss3 then
-                enemies[1].animImg, enemies[1].animQ = sprites.boss3_idle, sprites.boss3IdleQ[3]
+            -- boss2/boss3 peuvent être dessinés avant leur premier update : anim par défaut comme mk_enemy
+            if enemies[1].boss3 or enemies[1].boss2 then
+                local bn = enemies[1].boss3 and "boss3" or "boss2"
+                enemies[1].animImg, enemies[1].animQ = sprites[bn .. "_idle"], sprites[bn .. "IdleQ"][3]
             end
             enemies[2] = mk_enemy(r.w - 20, 20)
             enemies[3] = mk_enemy(20, r.h - 20)
@@ -1062,9 +1063,9 @@ local function step_enemies(dt, r)
         local e = enemies[i]
         -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
         e.animT = (e.animT or 0) + dt
-        local en = e.boss3 and "boss3" or ("enemy_" .. (e.typ or "base"))
-        -- boss3 exporté en 8 directions ; les autres boss n'ont pas de typ : sans ce garde ils hériteraient du sheet enemy_base
-        if (e.boss3 or not e.boss) and sprites[en .. "_walk"] then
+        local en = e.boss3 and "boss3" or (e.boss2 and "boss2" or ("enemy_" .. (e.typ or "base")))
+        -- boss2/boss3 exportés en 8 directions ; le boss n'a pas de typ : sans ce garde il hériterait du sheet enemy_base
+        if (e.boss3 or e.boss2 or not e.boss) and sprites[en .. "_walk"] then
             -- ennemi et boss3 exportés en 8 directions : facing vers le joueur comme le player
             e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
             if e.mode == "chase" then
@@ -1336,7 +1337,8 @@ local function selftest()
             and sprites.enemy_splitter_walk:getWidth() == 3072
             and sprites.enemy_runner_walk:getWidth() == 3072
             and sprites.boss:getWidth() == 320
-            and sprites.boss2:getWidth() == 320
+            and sprites.boss2_idle:getWidth() == 512
+            and sprites.boss2_walk:getWidth() == 4096
             and sprites.boss3_idle:getWidth() == 512
             and sprites.boss3_walk:getWidth() == 4096,
         "sheets ennemis+boss3 8 dirs + boss/boss2 5 frames"
@@ -2530,7 +2532,7 @@ local function draw_room()
         else
             love.graphics.setColor(1, 1, 1)
         end
-        local fw = e.boss and (e.boss3 and 48 or 32) or 24
+        local fw = (e.boss2 or e.boss3) and 48 or (e.boss and 32 or 24)
         local s = fw / img:getHeight()
         love.graphics.draw(
             img,
