@@ -83,7 +83,15 @@ local function mkEnemy(x, y, typ)
     local st = EDATA[typ or "base"]
     local speed = st.speed
     if typ ~= "runner" then speed = math.min(70, st.speed + floor * 4) end
-    return { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base" }
+    local m = { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base" }
+    -- un ennemi peut être dessiné avant son premier update (enfants splitter) : anim par défaut
+    local en = "enemy_" .. m.typ
+    if sprites[en .. "_walk"] then
+        m.dir = 2
+        m.animImg = sprites[en .. "_idle"]
+        m.animQ = sprites[en .. "IdleQ"][3]
+    end
+    return m
 end
 
 local function enterRoom(r)
@@ -952,6 +960,21 @@ local function selftest()
     step(STEP)
     assert(player.dir == 2, "facing south")
     testInput = nil
+    -- enfant splitter : spawné en cours d'update, doit exister avant son premier update
+    local sp = mkEnemy(player.x + 20, player.y, "splitter")
+    sp.hp = 1
+    enemies[#enemies + 1] = sp
+    player.fireCd = 0
+    local kids = 0
+    for _ = 1, 40 do
+        step(STEP)
+        for _, e in ipairs(enemies) do if e.typ == "base" then kids = kids + 1 end end
+        if kids >= 2 then break end
+    end
+    assert(kids >= 2, "enfants splitter spawnés")
+    for i = #orbs, 1, -1 do orbs[i] = nil end
+    levelup = nil
+    freezeT = 0
     -- walking into an open door changes room (push toward the door, like a player)
     local old = cur
     local dname = nil
