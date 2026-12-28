@@ -2664,8 +2664,9 @@ local function draw_room()
     local novaFrac = player.nova and (player.novaCd > 0 and (1 - player.novaCd / player.novaCdMax) or 1) or 0
     draw_orb(596, 316, 30, novaFrac, 0.2, 0.35, 0.8, not player.nova)
     -- orbe dash a cote de nova : plein = pret, or = etincelles du dash (P_SPARK)
-    local dashFrac = player.dashCd > 0 and (1 - player.dashCd / player.dashCdMax) or 1
-    draw_orb(528, 316, 30, dashFrac, 1, 0.85, 0.5, false)
+    -- verrouille (orbe vide) tant que dash_core n'est pas obtenu, comme nova
+    local dashFrac = (player.items.dash_core and (player.dashCd > 0 and (1 - player.dashCd / player.dashCdMax) or 1)) or 0
+    draw_orb(528, 316, 30, dashFrac, 1, 0.85, 0.5, not player.items.dash_core)
     love.graphics.setColor(0.1, 0.1, 0.12)
     love.graphics.rectangle("fill", 218, 334, 204, 12)
     love.graphics.setColor(0.85, 0.7, 0.25)
