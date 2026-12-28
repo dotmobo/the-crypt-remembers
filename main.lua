@@ -2398,8 +2398,10 @@ local function draw_menu()
                 x, w = (c == 0 and 8 or 328), 300
             end
             local y = y0 + ((i - 1) % rowsPer) * rstep
-            if sel then
+            if sel and meta.cleared then
                 love.graphics.setColor(0.95, 0.85, 0.55)
+            elseif not meta.cleared then
+                love.graphics.setColor(0.35, 0.35, 0.42) -- rang verrouille : ligne grisee, pas de doré
             else
                 love.graphics.setColor(0.55, 0.55, 0.62)
             end
