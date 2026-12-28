@@ -3026,7 +3026,8 @@ local function draw_room()
         love.graphics.draw(sprites["drop_" .. (itemTag[d.id] or "armor")], d.x - 8, d.y - 8, 0, 0.5, 0.5)
     end
     for _, b in ipairs(bullets) do
-        love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5)
+        -- boule de feu à l'échelle entière (6x6) : plus lisible qu'à 0.5, pixels nets
+        love.graphics.draw(sprites.bullet_p, math.floor(b.x - 3), math.floor(b.y - 3), 0, 1, 1)
     end
     for _, b in ipairs(ebullets) do
         love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5)
