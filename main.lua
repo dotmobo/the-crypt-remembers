@@ -196,7 +196,7 @@ local function set_lore(t, dur)
 end
 local endLine
 local justCleared = false
-local TITLE_ITEMS = { "START", "ENFER", "HOW TO PLAY", "UPGRADES", "OPTIONS", "QUIT" }
+local TITLE_ITEMS = { "ENTER THE CRYPT", "HOW TO PLAY", "UPGRADES", "OPTIONS", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 
 local function dist2(a, b)
@@ -633,18 +633,14 @@ end
 
 local function title_activate()
     if menuSel == 1 then
-        inferno = false
+        -- bouton unique : campagne tant que le jeu n'est pas fini, enfer ensuite
+        inferno = meta.cleared
         start_run()
     elseif menuSel == 2 then
-        if meta.cleared then -- ENFER grisée tant que la campagne n'est pas finie
-            inferno = true
-            start_run()
-        end
-    elseif menuSel == 3 then
         mode = "help"
-    elseif menuSel == 4 then
+    elseif menuSel == 3 then
         mode, shopSel = "shop", 1
-    elseif menuSel == 5 then
+    elseif menuSel == 4 then
         mode = "options"
     else
         love.event.quit()
@@ -1917,10 +1913,18 @@ local function selftest()
     step(STEP)
     assert(time > tp, "world did not resume after unpause")
     -- title : start lance une run fraîche
+    meta.cleared = false -- le bouton unique lance la campagne tant que non débloqué
     mode = "title"
     menuSel = 1
     title_activate()
     assert(mode == "play" and not dead and player.hp == player.maxhp, "title start did not launch a run")
+    assert(not inferno, "campaign button should not launch inferno")
+    -- bouton transformé : après la première victoire il lance l'enfer
+    meta.cleared = true
+    title_activate()
+    assert(inferno, "transformed button should launch inferno")
+    meta.cleared = false
+    inferno = false
     -- narratif : chaque objet a son lore ; la salle au trésor déclenche son inscription ;
     -- la ligne de fin de run (épitaphe ou révélation) est posée au dernier souffle
     for _, it in ipairs(ITEMS) do
@@ -2401,19 +2405,25 @@ local function draw_menu()
         love.graphics.setColor(1, 1, 1)
         love.graphics.draw(sprites.player_idle, sprites.playerQ[3], W / 2 - 24, 88)
         for i = 1, #TITLE_ITEMS do
-            if i == menuSel and (i ~= 2 or meta.cleared) then
+            if i == menuSel then
                 love.graphics.setColor(0.95, 0.85, 0.55)
             else
                 love.graphics.setColor(0.55, 0.55, 0.62)
             end
             local label = TITLE_ITEMS[i]
-            if i == 2 and meta.best > 0 then
-                label = label .. "  BEST " .. meta.best
+            if i == 1 then
+                -- le bouton se transforme après la première victoire
+                if meta.cleared then
+                    label = "DESCEND INTO HELL"
+                end
+                if meta.best > 0 then
+                    label = label .. "  BEST " .. meta.best
+                end
             end
             love.graphics.printf(
                 i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "),
                 0,
-                152 + (i - 1) * 28,
+                168 + (i - 1) * 30,
                 W,
                 "center"
             )
@@ -2909,7 +2919,7 @@ local function draw_room()
         if victory and justCleared then
             love.graphics.setColor(0.95, 0.85, 0.55)
             love.graphics.printf("UPGRADES UNLOCKED — VISIT THE UPGRADES MENU", 0, H / 2 + 66, W, "center")
-            love.graphics.printf("ENFER UNLOCKED — NEW MODE AT TITLE", 0, H / 2 + 82, W, "center")
+            love.graphics.printf("DESCEND INTO HELL UNLOCKED — ENDLESS MODE", 0, H / 2 + 82, W, "center")
         end
     end
 
