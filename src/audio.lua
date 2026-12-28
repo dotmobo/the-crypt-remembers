@@ -1,0 +1,114 @@
+-- src/audio.lua : SFX et musique synthétisés au chargement (aucun fichier audio, GDD 12).
+-- Boucles de musique sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée.
+local M = {}
+
+function M.build()
+    local function synth(fn, dur)
+        local rate = 22050
+        local n = math.floor(dur * rate)
+        local sd = love.sound.newSoundData(n, rate, 16, 1)
+        for i = 0, n - 1 do
+            sd:setSample(i, fn(i / rate, i / n))
+        end
+        return love.audio.newSource(sd)
+    end
+    local function nz()
+        return math.random() * 2 - 1
+    end
+    local sfx = {}
+    sfx.shoot = synth(function(t, p)
+        return math.sin(2 * math.pi * (700 * t - 200 * t * t)) * (1 - p) ^ 2 * 0.4
+    end, 0.06)
+    sfx.hit = synth(function(_, p)
+        return nz() * (1 - p) ^ 3 * 0.35
+    end, 0.05)
+    sfx.kill = synth(function(t, p)
+        return (math.sin(2 * math.pi * (120 * t - 250 * t * t)) * (1 - p) ^ 2 + nz() * (1 - p) ^ 3 * 0.5) * 0.5
+    end, 0.12)
+    sfx.dash = synth(function(_, p)
+        return nz() * (1 - p) ^ 2 * 0.3
+    end, 0.08)
+    sfx.nova = synth(function(t, p)
+        return (math.sin(2 * math.pi * (200 * t - 240 * t * t)) * (1 - p) ^ 1.5 + nz() * (1 - p) ^ 2 * 0.5) * 0.5
+    end, 0.25)
+    sfx.levelup = synth(function(t, p)
+        local idx = math.min(2, math.floor(p * 3))
+        return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
+    end, 0.36)
+    sfx.hurt = synth(function(t, p)
+        return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4
+    end, 0.12)
+    sfx.heal = synth(function(t, p)
+        return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3
+    end, 0.15)
+    -- Musique : deux boucles synthétisées : ambiance vent + morceau gothique de boss.
+    local function smooth_loop(sd, fadeN)
+        local n = sd:getSampleCount()
+        local head = {}
+        for i = 0, fadeN - 1 do
+            head[i + 1] = sd:getSample(i)
+        end
+        for i = 0, fadeN - 1 do
+            local a = i / fadeN
+            local j = n - fadeN + i
+            sd:setSample(j, sd:getSample(j) * (1 - a) + head[i + 1] * a)
+        end
+    end
+    local function synth_music(fn, dur)
+        local n = math.floor(dur * 22050)
+        local sd = love.sound.newSoundData(n, 22050, 16, 1)
+        for i = 0, n - 1 do
+            sd:setSample(i, fn(i / 22050))
+        end
+        smooth_loop(sd, math.floor(22050 * 0.4))
+        local src = love.audio.newSource(sd)
+        src:setLooping(true)
+        return src
+    end
+    local music = {}
+    music.explore = (function()
+        local y = 0 -- état du passe-bas un pôle
+        return synth_music(function(t)
+            local gust = (0.55 + 0.45 * math.sin(2 * math.pi * t / 8))
+                * (0.7 + 0.3 * math.sin(2 * math.pi * t / 4 + 1.3))
+            y = y + 0.12 * ((math.random() * 2 - 1) * gust - y)
+            local drone = math.sin(2 * math.pi * 55 * t) + 0.5 * math.sin(2 * math.pi * 82.5 * t)
+            return (y * 1.6 + drone * 0.25 * (0.8 + 0.2 * math.sin(2 * math.pi * t / 4))) * 0.16
+        end, 8)
+    end)()
+    local BARPAT = {
+        { { 0, 293.66 }, { 1.2, 349.23 } },
+        { { 0, 440 }, { 1.2, 349.23 } },
+        { { 0, 293.66 }, { 1.2, 220 } },
+        { { 0, 349.23 }, { 1.2, 293.66 } },
+    }
+    music.boss = synth_music(function(t)
+        local bar = math.floor(t / 2.4) % 4
+        local bt = t - bar * 2.4
+        local v = 0
+        for _, k0 in ipairs({ 0, 1.2 }) do -- kick battement de coeur, temps 1 et 3
+            local tau = bt - k0
+            if tau >= 0 and tau < 0.3 then
+                v = v + math.sin(2 * math.pi * (100 * tau - 110 * tau * tau)) * math.exp(-12 * tau) * 0.5
+            end
+        end
+        for _, nt in ipairs(BARPAT[bar + 1]) do -- arpège mineur rare, timbre cloche
+            local tau = bt - nt[1]
+            if tau >= 0 and tau < 1 then
+                v = v
+                    + (
+                            math.sin(2 * math.pi * nt[2] * tau) * math.exp(-5 * tau) * 0.5
+                            + math.sin(4 * math.pi * nt[2] * tau) * math.exp(-9 * tau) * 0.15
+                        )
+                        * 0.32
+            end
+        end
+        return v
+            + (math.sin(2 * math.pi * 73.42 * t) + 0.7 * math.sin(2 * math.pi * 110 * t))
+                * (0.8 + 0.2 * math.sin(2 * math.pi * t / 1.6))
+                * 0.1
+    end, 9.6)
+    return sfx, music
+end
+
+return M

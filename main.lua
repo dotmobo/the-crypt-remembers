@@ -1,6 +1,6 @@
 -- Prototype phase 3a (GDD) : donjon procédural en salles façon Isaac.
 -- Combat hybride et level-up par choix de 3 inchangés depuis la phase 2.
--- Génération dans src/gen.lua ; le reste tient dans ce fichier jusqu'à la phase 3d.
+-- Génération dans src/gen.lua, sprites dans src/sprites.lua, audio dans src/audio.lua ; le reste tient dans ce fichier.
 local STEP = 1 / 60
 local W, H = 640, 360 -- canvas (pixel art), une salle tient l'écran ; monde logique 320x180 rendu x2
 local MAXFLOOR = 3
@@ -1614,7 +1614,8 @@ local function selftest()
     reset()
 end
 
-function love.load(args) -- args: command-line arguments after the game folder
+-- Arguments de ligne de commande des runs scriptés : --frames/--shot (runs rapides), --selftest, scènes debug
+local function parse_args(args)
     for i, a in ipairs(args or {}) do
         if a == "--frames" then
             local n = tonumber(args[i + 1])
@@ -1635,200 +1636,10 @@ function love.load(args) -- args: command-line arguments after the game folder
         end
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
-    love.graphics.setDefaultFilter("nearest", "nearest")
-    sprites = {}
-    for _, n in ipairs({
-        "player_idle",
-        "player_walk",
-        "enemy_base_idle",
-        "enemy_base_walk",
-        "enemy_runner_idle",
-        "enemy_runner_walk",
-        "enemy_tank",
-        "enemy_spitter",
-        "enemy_charger",
-        "enemy_splitter",
-        "boss",
-        "boss2",
-        "boss3",
-        "floor_a",
-        "floor_b",
-        "floor_c",
-        "wall",
-        "floor_a2",
-        "floor_b2",
-        "floor_c2",
-        "wall2",
-        "floor_a3",
-        "floor_b3",
-        "floor_c3",
-        "wall3",
-        "orb_xp",
-        "orb_heal",
-        "drop_fire",
-        "drop_spectral",
-        "drop_armor",
-        "bullet_p",
-        "bullet_e",
-        "chest",
-        "exit",
-    }) do
-        sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
-    end
-    sprites.playerQ = {}
-    for i = 0, 7 do
-        sprites.playerQ[i + 1] =
-            love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_idle:getWidth(), sprites.player_idle:getHeight())
-    end
-    sprites.playerWalkQ = {}
-    for i = 0, 63 do
-        sprites.playerWalkQ[i + 1] =
-            love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
-    end
-    for _, n in ipairs({ "enemy_base", "enemy_runner" }) do -- étendre la liste à chaque export 8 directions
-        sprites[n .. "IdleQ"] = {}
-        for i = 0, 7 do
-            sprites[n .. "IdleQ"][i + 1] =
-                love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_idle"]:getWidth(), 48)
-        end
-        sprites[n .. "WalkQ"] = {}
-        for i = 0, 63 do
-            sprites[n .. "WalkQ"][i + 1] =
-                love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_walk"]:getWidth(), 48)
-        end
-    end
-    sprites.q = {}
-    for _, n in ipairs({ "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
-        local img = sprites[n]
-        sprites.q[n] = {}
-        local fw = img:getWidth() / 5
-        for i = 0, 4 do
-            sprites.q[n][i + 1] = love.graphics.newQuad(i * fw, 0, fw, img:getHeight(), img:getWidth(), img:getHeight())
-        end
-    end
-    itemTag = {}
-    for _, it in ipairs(di.items) do
-        itemTag[it.id] = it.tags[1]
-    end
-    particles = {}
-    -- SFX synthétisés au chargement (aucun fichier audio)
-    local function synth(fn, dur)
-        local rate = 22050
-        local n = math.floor(dur * rate)
-        local sd = love.sound.newSoundData(n, rate, 16, 1)
-        for i = 0, n - 1 do
-            sd:setSample(i, fn(i / rate, i / n))
-        end
-        return love.audio.newSource(sd)
-    end
-    local function nz()
-        return math.random() * 2 - 1
-    end
-    sfx = {}
-    sfx.shoot = synth(function(t, p)
-        return math.sin(2 * math.pi * (700 * t - 200 * t * t)) * (1 - p) ^ 2 * 0.4
-    end, 0.06)
-    sfx.hit = synth(function(_, p)
-        return nz() * (1 - p) ^ 3 * 0.35
-    end, 0.05)
-    sfx.kill = synth(function(t, p)
-        return (math.sin(2 * math.pi * (120 * t - 250 * t * t)) * (1 - p) ^ 2 + nz() * (1 - p) ^ 3 * 0.5) * 0.5
-    end, 0.12)
-    sfx.dash = synth(function(_, p)
-        return nz() * (1 - p) ^ 2 * 0.3
-    end, 0.08)
-    sfx.nova = synth(function(t, p)
-        return (math.sin(2 * math.pi * (200 * t - 240 * t * t)) * (1 - p) ^ 1.5 + nz() * (1 - p) ^ 2 * 0.5) * 0.5
-    end, 0.25)
-    sfx.levelup = synth(function(t, p)
-        local idx = math.min(2, math.floor(p * 3))
-        return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
-    end, 0.36)
-    sfx.hurt = synth(function(t, p)
-        return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4
-    end, 0.12)
-    sfx.heal = synth(function(t, p)
-        return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3
-    end, 0.15)
-    -- Musique : deux boucles synthétisées (GDD 12) : ambiance vent + morceau gothique de boss.
-    -- Boucles sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée.
-    local function smooth_loop(sd, fadeN)
-        local n = sd:getSampleCount()
-        local head = {}
-        for i = 0, fadeN - 1 do
-            head[i + 1] = sd:getSample(i)
-        end
-        for i = 0, fadeN - 1 do
-            local a = i / fadeN
-            local j = n - fadeN + i
-            sd:setSample(j, sd:getSample(j) * (1 - a) + head[i + 1] * a)
-        end
-    end
-    local function synth_music(fn, dur)
-        local n = math.floor(dur * 22050)
-        local sd = love.sound.newSoundData(n, 22050, 16, 1)
-        for i = 0, n - 1 do
-            sd:setSample(i, fn(i / 22050))
-        end
-        smooth_loop(sd, math.floor(22050 * 0.4))
-        local src = love.audio.newSource(sd)
-        src:setLooping(true)
-        return src
-    end
-    music.explore = (function()
-        local y = 0 -- état du passe-bas un pôle
-        return synth_music(function(t)
-            local gust = (0.55 + 0.45 * math.sin(2 * math.pi * t / 8))
-                * (0.7 + 0.3 * math.sin(2 * math.pi * t / 4 + 1.3))
-            y = y + 0.12 * ((math.random() * 2 - 1) * gust - y)
-            local drone = math.sin(2 * math.pi * 55 * t) + 0.5 * math.sin(2 * math.pi * 82.5 * t)
-            return (y * 1.6 + drone * 0.25 * (0.8 + 0.2 * math.sin(2 * math.pi * t / 4))) * 0.16
-        end, 8)
-    end)()
-    local BARPAT = {
-        { { 0, 293.66 }, { 1.2, 349.23 } },
-        { { 0, 440 }, { 1.2, 349.23 } },
-        { { 0, 293.66 }, { 1.2, 220 } },
-        { { 0, 349.23 }, { 1.2, 293.66 } },
-    }
-    music.boss = synth_music(function(t)
-        local bar = math.floor(t / 2.4) % 4
-        local bt = t - bar * 2.4
-        local v = 0
-        for _, k0 in ipairs({ 0, 1.2 }) do -- kick battement de coeur, temps 1 et 3
-            local tau = bt - k0
-            if tau >= 0 and tau < 0.3 then
-                v = v + math.sin(2 * math.pi * (100 * tau - 110 * tau * tau)) * math.exp(-12 * tau) * 0.5
-            end
-        end
-        for _, nt in ipairs(BARPAT[bar + 1]) do -- arpège mineur rare, timbre cloche
-            local tau = bt - nt[1]
-            if tau >= 0 and tau < 1 then
-                v = v
-                    + (
-                            math.sin(2 * math.pi * nt[2] * tau) * math.exp(-5 * tau) * 0.5
-                            + math.sin(4 * math.pi * nt[2] * tau) * math.exp(-9 * tau) * 0.15
-                        )
-                        * 0.32
-            end
-        end
-        return v
-            + (math.sin(2 * math.pi * 73.42 * t) + 0.7 * math.sin(2 * math.pi * 110 * t))
-                * (0.8 + 0.2 * math.sin(2 * math.pi * t / 1.6))
-                * 0.1
-    end, 9.6)
-    music.explore:setVolume(MUS_VOL)
-    music.boss:setVolume(0)
-    music.explore:play()
-    music.boss:play()
-    panelFont = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 8)
-    fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
-    love.graphics.setFont(fontMain)
-    meta_load()
-    -- borderless fullscreen : fenêtre = écran ; le draw zoome le canvas en entier et centre (pixel art net)
-    local dw, dh = love.window.getDesktopDimensions()
-    love.window.setMode(dw, dh, { fullscreen = true, fullscreentype = "desktop" })
-    canvas = love.graphics.newCanvas(W, H)
+end
+
+-- Scènes de debug : runs scriptés et captures d'écran (bossshot/foeshot/invshot/uishot)
+local function debug_scenes()
     if check.frames then
         reset()
         mode = "play"
@@ -1890,6 +1701,31 @@ function love.load(args) -- args: command-line arguments after the game folder
         end
         invOpen = true
     end
+end
+
+function love.load(args) -- args: command-line arguments after the game folder
+    parse_args(args)
+    love.graphics.setDefaultFilter("nearest", "nearest")
+    sprites = require("src.sprites").load()
+    itemTag = {}
+    for _, it in ipairs(di.items) do
+        itemTag[it.id] = it.tags[1]
+    end
+    particles = {}
+    sfx, music = require("src.audio").build()
+    music.explore:setVolume(MUS_VOL)
+    music.boss:setVolume(0)
+    music.explore:play()
+    music.boss:play()
+    panelFont = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 8)
+    fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
+    love.graphics.setFont(fontMain)
+    meta_load()
+    -- borderless fullscreen : fenêtre = écran ; le draw zoome le canvas en entier et centre (pixel art net)
+    local dw, dh = love.window.getDesktopDimensions()
+    love.window.setMode(dw, dh, { fullscreen = true, fullscreentype = "desktop" })
+    canvas = love.graphics.newCanvas(W, H)
+    debug_scenes()
 end
 
 function love.keypressed(key)
