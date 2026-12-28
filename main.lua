@@ -22,7 +22,6 @@ local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, 
 -- dead/victory/invOpen/pauseOpen/levelup : mutuellement exclusifs par construction (guards de keypressed et de step)
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
-
 local usingPad = false -- dernier peripherique d'entree utilise : les indices affichent ses touches
 local function hint(kb, pad)
     return usingPad and pad or kb
@@ -663,8 +662,8 @@ local function meta_save()
             .. meta.bossKills
             .. "\nunl="
             .. (meta.unl.dash and "d" or "")
-                .. (meta.unl.nova and "n" or "")
-                .. (meta.unl.shop and "s" or "")
+            .. (meta.unl.nova and "n" or "")
+            .. (meta.unl.shop and "s" or "")
             .. "\nach="
             .. meta_ids_str(meta.ach, ACHIEVEMENTS)
             .. "\nitems="
@@ -894,11 +893,11 @@ local function kill_enemy(j)
         if meta.bossKills == 1 then
             meta.unl.dash = true
             unlock_ach("unl_dash")
-            set_lore("DASH UNLOCKED FOR GOOD.", 3)
+            set_lore("FIRST BOSS SLAIN — DASH UNLOCKED FOR GOOD.", 3)
         elseif meta.bossKills == 2 then
             meta.unl.nova = true
             unlock_ach("unl_nova")
-            set_lore("NOVA UNLOCKED FOR GOOD.", 3)
+            set_lore("SECOND BOSS SLAIN — NOVA UNLOCKED FOR GOOD.", 3)
         end
         meta_save()
     end -- shake réservé aux moments qui comptent : boss et touché joueur
@@ -908,8 +907,7 @@ local function kill_enemy(j)
         -- objet aléatoire ; la finale du 4e étage n'a pas de coffre, juste la victoire
         cur.chest = true
         cur.chestBoss = true
-        cur.chestId = meta.bossKills == 1 and "dash_core"
-            or (meta.bossKills == 2 and "nova_core" or nil)
+        cur.chestId = meta.bossKills == 1 and "dash_core" or (meta.bossKills == 2 and "nova_core" or nil)
         -- le coffre du 3e boss porte l'ouverture de la boutique ; tant qu'elle est
         -- fermée, tout coffre de boss la représente (pas de verrouillage définitif
         -- si le joueur meurt avant l'ouverture)
@@ -1561,7 +1559,7 @@ local function step(dt)
             if not meta.unl.shop then
                 meta.unl.shop = true
                 unlock_ach("unl_shop")
-                set_lore("THE UPGRADES SHOP AWAKES.", 3)
+                set_lore("THIRD BOSS SLAIN — THE UPGRADES SHOP AWAKES.", 3)
             end
         else
             local id = r.chestId or random_item()
@@ -2444,7 +2442,6 @@ local function parse_args(args)
             check.shopshot = true
         elseif a == "--achshot" then
             check.achshot = true
-
         elseif a == "--uishot" then
             check.uishot = args[i + 1]
         elseif a == "--lvlshot" then
@@ -2466,7 +2463,9 @@ local function debug_scenes()
         if uishot == "pause" then
             mode, pauseOpen = "play", true
         else
-            mode = ({ title = "title", help = "help", shop = "shop", options = "options", achievements = "achievements" })[uishot] or "shop"
+            mode = (
+                { title = "title", help = "help", shop = "shop", options = "options", achievements = "achievements" }
+            )[uishot] or "shop"
             if mode == "shop" then
                 meta.souls, meta.upg.vit = 500, 1
             end
@@ -2837,13 +2836,7 @@ local function draw_menu()
         end
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.6, 0.6, 0.7)
-        love.graphics.printf(
-            "SOULS " .. meta.souls,
-            0,
-            316,
-            W,
-            "center"
-        )
+        love.graphics.printf("SOULS " .. meta.souls, 0, 316, W, "center")
         love.graphics.setFont(fontMain)
     elseif mode == "achievements" then
         love.graphics.setColor(0.95, 0.85, 0.55)
@@ -3114,7 +3107,12 @@ local function draw_room()
     -- 2.5D : entites et colonnes dans un seul passe trie par y de pied ; une colonne
     -- derivee devant une entite dont le pied y est plus petit, derriere sinon
     -- teinte des colonnes par étage ; le fallback évite un crash si un étage sans entrée apparaît
-    local ctint = ({ [1] = { 1.0, 0.97, 1.06 }, [2] = { 0.97, 1.02, 1.08 }, [3] = { 1.08, 0.97, 0.95 }, [4] = { 1.14, 0.9, 0.86 } })[floor] or { 1, 1, 1 }
+    local ctint = ({
+        [1] = { 1.0, 0.97, 1.06 },
+        [2] = { 0.97, 1.02, 1.08 },
+        [3] = { 1.08, 0.97, 0.95 },
+        [4] = { 1.14, 0.9, 0.86 },
+    })[floor] or { 1, 1, 1 }
     local drawlist = {}
     for _, c in ipairs(r.columns) do
         drawlist[#drawlist + 1] = { y = c.y, x = c.x, c = c }
@@ -3199,12 +3197,12 @@ local function draw_room()
         ix = ix + 12
     end
     local hud = ("Lv %d  Floor %d/%d  %d:%02d"):format(
-            player.level,
-            floor,
-            MAXFLOOR,
-            math.floor(time / 60),
-            math.floor(time % 60)
-        )
+        player.level,
+        floor,
+        MAXFLOOR,
+        math.floor(time / 60),
+        math.floor(time % 60)
+    )
     love.graphics.setFont(hudFont)
     love.graphics.printf(hud, 0, 8, W - 12, "right")
     love.graphics.setColor(0.85, 0.75, 0.95)
@@ -3212,7 +3210,8 @@ local function draw_room()
     -- de run (là où meta.souls a déjà été versé)
     love.graphics.print(
         "Souls " .. meta.souls .. ((dead or victory or run_souls() == 0) and "" or (" +" .. run_souls())),
-        12, 10
+        12,
+        10
     )
     love.graphics.setFont(fontMain)
     draw_orb(44, 316, 30, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
@@ -3228,11 +3227,11 @@ local function draw_room()
     love.graphics.setColor(0.85, 0.7, 0.25)
     love.graphics.rectangle("fill", 220, 336, 200 * math.max(0, math.min(1, player.xp / player.xpNext)), 8)
     -- minimap: current room white, visited grey, unknown dark
-        for _, rm in ipairs(rooms) do
-            love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
-            local mx, my = map_pos(rm)
-            love.graphics.rectangle("fill", mx, my, 8, 8)
-        end
+    for _, rm in ipairs(rooms) do
+        love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
+        local mx, my = map_pos(rm)
+        love.graphics.rectangle("fill", mx, my, 8, 8)
+    end
 
     if levelup then
         love.graphics.setColor(0, 0, 0, 0.7)
@@ -3357,20 +3356,11 @@ local function draw_room()
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(0.9, 0.9, 0.9)
-        love.graphics.printf(
-            dead and "YOU DIED" or "VICTORY",
-            0,
-            H / 2 - 30,
-            W,
-            "center"
-        )
+        love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 30, W, "center")
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
         -- ni level ni floor : la durée suffit
         love.graphics.printf(
-            ("Survived %d:%02d"):format(
-                math.floor(time / 60),
-                math.floor(time % 60)
-            ),
+            ("Survived %d:%02d"):format(math.floor(time / 60), math.floor(time % 60)),
             0,
             H / 2 - 6,
             W,
