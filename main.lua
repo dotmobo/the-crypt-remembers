@@ -81,7 +81,17 @@ local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2
 
 -- Méta : monnaie (âmes) + améliorations permanentes achetées entre les runs.
 -- Les rangs sont appliqués par recalc_stats() aux stats de base (seul écrivain).
-local meta = { souls = 0, upg = {}, fullscreen = false, cleared = false, best = 0, bossKills = 0 }
+local meta = {
+    souls = 0,
+    upg = {},
+    fullscreen = false,
+    cleared = false,
+    best = 0,
+    bossKills = 0,
+    ach = {},
+    items = {},
+}
+local unlock_ach -- déclarée tôt : give_item (avant meta_save) débloque au ramassage
 local META_UPG = {
     {
         id = "vit",
@@ -204,8 +214,18 @@ local function set_lore(t, dur)
 end
 local endLine
 local justCleared = false
-local TITLE_ITEMS = { "ENTER THE CRYPT", "HOW TO PLAY", "UPGRADES", "OPTIONS", "QUIT" }
+local TITLE_ITEMS = { "ENTER THE CRYPT", "HOW TO PLAY", "UPGRADES", "ACHIEVEMENTS", "OPTIONS", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
+local ACHIEVEMENTS = {
+    { id = "descend", name = "DESCEND", desc = "Finish the campaign" },
+    { id = "into_hell", name = "INTO HELL", desc = "Win in HELL mode" },
+    { id = "pyromaniac", name = "PYROMANIAC", desc = "End a run with 8 fire tags" },
+    { id = "full_synergy", name = "FULL SYNERGY", desc = "All synergies active in one run" },
+    { id = "exterminator", name = "EXTERMINATOR", desc = "100 kills in one run" },
+    { id = "untouchable", name = "UNTOUCHABLE", desc = "Kill a boss without taking a hit" },
+    { id = "cremated", name = "CREMATED", desc = "50 burn kills in one run" },
+    { id = "collector", name = "COLLECTOR", desc = "Discover every item" },
+}
 
 local function dist2(a, b)
     local dx, dy = a.x - b.x, a.y - b.y
@@ -352,6 +372,7 @@ local function enter_room(r)
             enemies[1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
             enemies[2] = mk_enemy(r.w - 20, 20)
             enemies[3] = mk_enemy(20, r.h - 20)
+            player.bossClean = true
         end
     end
     if #enemies == 0 and not inferno then
@@ -390,6 +411,7 @@ local function spawn_inferno_zone(z)
         enemies[#enemies + 1] = e
     end
     for b = 1, nboss do
+        player.bossClean = true
         local x, y = x0 + r.zw / 2, y0 + r.zh / 2
         for _ = 1, 12 do
             x = love.math.random(x0 + 40, x0 + r.zw - 40)
@@ -541,6 +563,16 @@ local function give_item(id)
         return -- pas de doublon dans itemList (coffre déjà consommé)
     end
     player.items[id] = true
+    meta.items[id] = true -- collector : découverts entre les runs, persistés
+    local all = true
+    for _, it in ipairs(ITEMS) do
+        if not meta.items[it.id] then
+            all = false
+        end
+    end
+    if all then
+        unlock_ach("collector")
+    end
     player.itemList[#player.itemList + 1] = id
     for _, it in ipairs(ITEMS) do
         if it.id == id and it.lore then
@@ -603,6 +635,14 @@ local function meta_load()
                 meta.bossKills = tonumber(bk)
                 sawBK = true
             end
+            local a = line:match("^ach=([%w_,]*)$")
+            for id in (a or ""):gmatch("%w+") do
+                meta.ach[id] = true
+            end
+            local its = line:match("^items=([%w_,]*)$")
+            for id in (its or ""):gmatch("%w+") do
+                meta.items[id] = true
+            end
             local raw = line:match("^upg=([%d,]+)$")
             local u = {}
             for d in (raw or ""):gmatch("%d+") do
@@ -619,6 +659,17 @@ local function meta_load()
         meta.bossKills = 2 -- ancienne sauve : jeu déjà fini, on préserve les rangs ouverts
     end
 end
+-- ids en ordre de table : sauvegarde lisible et roundtrip déterministe
+local function meta_ids_str(tbl, list)
+    local t = {}
+    for _, v in ipairs(list) do
+        if tbl[v.id] then
+            t[#t + 1] = v.id
+        end
+    end
+    return table.concat(t, ",")
+end
+
 local function meta_save()
     if check.selftest then
         return
@@ -637,8 +688,63 @@ local function meta_save()
             .. meta.best
             .. "\nbossKills="
             .. meta.bossKills
+            .. "\nach="
+            .. meta_ids_str(meta.ach, ACHIEVEMENTS)
+            .. "\nitems="
+            .. meta_ids_str(meta.items, ITEMS)
             .. "\n"
     )
+end
+
+unlock_ach = function(id)
+    if not meta.ach[id] then
+        meta.ach[id] = true
+        meta_save()
+    end
+end
+
+-- conditions lues sur l'état existant (tags, kills, burn, items découverts) ;
+-- appelée en fin de run et au ramassage du dernier item
+local function check_achievements()
+    if meta.cleared then
+        unlock_ach("descend")
+    end
+    if victory and inferno then
+        unlock_ach("into_hell")
+    end
+    if (player.tags.fire or 0) >= 8 then
+        unlock_ach("pyromaniac")
+    end
+    local n = 0
+    for _, s in ipairs(SYNERGIES) do
+        local ok = true
+        for tag, k in pairs(s.need) do
+            if (player.tags[tag] or 0) < k then
+                ok = false
+            end
+        end
+        if ok then
+            n = n + 1
+        end
+    end
+    if n == #SYNERGIES then
+        unlock_ach("full_synergy")
+    end
+    if runKills >= 100 then
+        unlock_ach("exterminator")
+    end
+    if (player.burnKills or 0) >= 50 then
+        unlock_ach("cremated")
+    end
+    local all = true
+    for _, it in ipairs(ITEMS) do
+        if not meta.items[it.id] then
+            all = false
+        end
+    end
+    if all then
+        unlock_ach("collector")
+    end
 end
 
 -- mode d'affichage : fenêtré par défaut — le plein écran XWayland gèle la session
@@ -669,6 +775,8 @@ local function reset()
         fx = 1,
         fy = 0,
         fireCd = 0,
+        burnKills = 0,
+        bossClean = false,
         invuln = 0,
         level = 1,
         xp = 0,
@@ -746,6 +854,8 @@ local function title_activate()
     elseif menuSel == 3 then
         mode, shopSel = "shop", 1
     elseif menuSel == 4 then
+        mode = "achievements"
+    elseif menuSel == 5 then
         mode = "options"
     else
         love.event.quit()
@@ -792,6 +902,9 @@ end
 
 local function kill_enemy(j)
     local e = enemies[j]
+    if (e.burn or 0) > 0 then
+        player.burnKills = (player.burnKills or 0) + 1
+    end
     runKills = runKills + 1
     if inferno then
         infernoScore = infernoScore + (e.boss and 50 or 1)
@@ -808,6 +921,9 @@ local function kill_enemy(j)
     puff(e.x, e.y, 12, P_BLOOD, 80, 0.45)
     puff(e.x, e.y, 5, P_BLOODD, 60, 0.5)
     if e.boss then
+        if player.bossClean then
+            unlock_ach("untouchable")
+        end
         do_shake(8, 0.3)
         musicTarget = 0
         -- méta : les boss tués ouvrent les moitiés des rangs méta, persisté
@@ -1241,6 +1357,7 @@ local function step_bullets(dt, r)
         local gone = b.life <= 0 or b.x < 0 or b.x > r.w or b.y < 0 or b.y > r.h
         if not gone and player.invuln <= 0 and dist2(b, player) < (4 + player.r) ^ 2 then
             player.hp = player.hp - (b.dmg or 10) * player.armorMult
+            player.bossClean = false
             do_shake(6, 0.2)
             sfx.hurt:play()
             player.invuln = 0.6
@@ -1261,8 +1378,8 @@ local function step_enemies(dt, r)
         local e = enemies[i]
         -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
         e.animT = (e.animT or 0) + dt
-        local en =
-            e.boss3 and "boss3" or (e.boss2 and "boss2" or (e.boss and "boss" or ("enemy_" .. (e.typ or "base"))))
+        local en = e.boss3 and "boss3"
+            or (e.boss2 and "boss2" or (e.boss and "boss" or ("enemy_" .. (e.typ or "base"))))
         -- tous les ennemis et les 3 boss sont exportés en 8 directions : facing vers le joueur comme le player
         if sprites[en .. "_walk"] then
             e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
@@ -1330,6 +1447,7 @@ local function step_enemies(dt, r)
             e.x, e.y = push_out_columns(e.x, e.y, e.r, r)
             if player.invuln <= 0 and dist2(e, player) < (e.r + player.r) * (e.r + player.r) then
                 player.hp = player.hp - e.dmg * player.armorMult
+                player.bossClean = false
                 do_shake(6, 0.2)
                 sfx.hurt:play()
                 if player.armorMult < 1 then
@@ -1543,6 +1661,7 @@ local function step(dt)
         if inferno and infernoScore > meta.best then
             meta.best = infernoScore
         end
+        check_achievements()
         meta_save()
         endLine = victory and LORE.F10 or EPITAPHS[love.math.random(#EPITAPHS)]
     end
@@ -2064,9 +2183,9 @@ local function selftest()
 
     -- coffre à item : taux forcé à 1 pour le test, au contact l'objet entre dans l'inventaire
     INF_DROP.normal = 1
-    local nIt, nCh = #player.itemList, 0
+    local nIt = #player.itemList
     kill_enemy(1)
-    nCh = #ichests
+    local nCh = #ichests
     assert(nCh >= 1, "inferno kill should drop a chest at rate 1")
     player.x, player.y = ichests[nCh].x, ichests[nCh].y
     freezeT = 0
@@ -2185,21 +2304,47 @@ local function selftest()
     -- le stick gauche navigue aussi les menus, avec cooldown entre deux pas
     mode = "title"
     menuSel = 2
-    pad = { getAxes = function() return 0, -1 end }
+    pad = {
+        getAxes = function()
+            return 0, -1
+        end,
+    }
     pad_menu_nav(0.016)
     assert(menuSel == 1, "stick up should move menu selection")
     pad_menu_nav(0.016)
     assert(menuSel == 1, "stick should not repeat before cooldown")
-    pad = { getAxes = function() return 0, 0 end }
+    pad = {
+        getAxes = function()
+            return 0, 0
+        end,
+    }
     pad_menu_nav(0.016)
-    pad = { getAxes = function() return 0, 1 end }
+    pad = {
+        getAxes = function()
+            return 0, 1
+        end,
+    }
     pad_menu_nav(0.016)
     assert(menuSel == 2, "stick down should move menu selection after re-flick")
     -- en jeu : le dpad marche comme le stick pour bouger
-    pad = { getAxes = function() return 0, 0 end, isDown = function(_, b) return b == 13 end }
+    pad = {
+        getAxes = function()
+            return 0, 0
+        end,
+        isDown = function(_, b)
+            return b == 13
+        end,
+    }
     local mdx, mdy = move_dir()
     assert(mdx == 0 and mdy == 1, "dpad down should move in game")
-    pad = { getAxes = function() return -1, 0 end, isDown = function() return false end }
+    pad = {
+        getAxes = function()
+            return -1, 0
+        end,
+        isDown = function()
+            return false
+        end,
+    }
     mdx, mdy = move_dir()
     assert(mdx == -1 and mdy == 0, "stick left should move in game")
     pad = nil
@@ -2304,6 +2449,35 @@ local function selftest()
     assert(player.dmg == d1 + 3 and player.maxhp == h1 + 20, "crypt_remembers not applied")
     player.itemList = {}
     recalc_stats()
+    -- achievements : conditions lues sur l'etat existant, deblocage persistant
+    local av0, ai0, ak0 = victory, inferno, runKills
+    player.tags = { fire = 8, armor = 7, spectral = 5 }
+    player.burnKills = 50
+    runKills = 100
+    check_achievements()
+    assert(
+        meta.ach.pyromaniac and meta.ach.full_synergy and meta.ach.cremated and meta.ach.exterminator,
+        "run achievements not unlocked"
+    )
+    victory, inferno = true, true
+    check_achievements()
+    assert(meta.ach.into_hell, "into_hell not unlocked")
+    victory, inferno = av0, ai0
+    runKills = ak0
+    for _, it in ipairs(ITEMS) do
+        meta.items[it.id] = true
+    end
+    check_achievements()
+    assert(meta.ach.collector, "collector not unlocked")
+    player.bossClean = true
+    enemies[1] = { x = player.x, y = player.y, r = 10, boss = true, hp = 1 }
+    kill_enemy(1)
+    assert(meta.ach.untouchable, "untouchable not unlocked")
+    meta.ach = {}
+    meta.items = {}
+    player.tags = {}
+    player.burnKills = 0
+    recalc_stats()
     print("SELFTEST OK")
     reset()
 end
@@ -2329,6 +2503,8 @@ local function parse_args(args)
             check.colshot = true
         elseif a == "--shopshot" then
             check.shopshot = true
+        elseif a == "--achshot" then
+            check.achshot = true
         elseif a == "--infernoshot" then
             check.infernoshot = true
         elseif a == "--uishot" then
@@ -2391,6 +2567,9 @@ local function debug_scenes()
     end
     if check.shopshot then
         mode, shopSel = "shop", 1
+    end
+    if check.achshot then
+        mode = "achievements"
     end
     if check.infernoshot then
         -- ENFER : zone 12 (3 boss + meute), score et restants au HUD
@@ -2466,6 +2645,12 @@ function love.keypressed(key, scancode)
             menuSel = menuSel % #TITLE_ITEMS + 1
         elseif key == "space" or key == "enter" then
             title_activate()
+        end
+        return
+    end
+    if mode == "achievements" then
+        if key == "escape" then
+            mode = "title"
         end
         return
     end
@@ -2723,6 +2908,28 @@ local function draw_menu()
             "center"
         )
         love.graphics.setFont(fontMain)
+    elseif mode == "achievements" then
+        love.graphics.setColor(0.95, 0.85, 0.55)
+        love.graphics.printf("ACHIEVEMENTS", 0, 32, W, "center")
+        local n = 0
+        for _, a in ipairs(ACHIEVEMENTS) do
+            if meta.ach[a.id] then
+                n = n + 1
+            end
+        end
+        love.graphics.printf(n .. " / " .. #ACHIEVEMENTS, 0, 60, W, "center")
+        love.graphics.setFont(panelFont)
+        for i, a in ipairs(ACHIEVEMENTS) do
+            if meta.ach[a.id] then
+                love.graphics.setColor(0.5, 0.9, 0.6)
+            else
+                love.graphics.setColor(0.6, 0.6, 0.6, 0.35)
+            end
+            love.graphics.print((meta.ach[a.id] and "+ " or "- ") .. a.name .. " - " .. a.desc, 40, 96 + (i - 1) * 26)
+        end
+        love.graphics.setColor(1, 1, 1, 0.55)
+        love.graphics.printf("ESC: BACK", 0, 336, W, "center")
+        love.graphics.setFont(fontMain)
     elseif mode == "options" then
         love.graphics.setColor(0.85, 0.75, 0.95)
         love.graphics.printf("OPTIONS", 0, 32, W, "center")
@@ -2798,13 +3005,7 @@ local function draw_menu()
                 love.graphics.setColor(0.55, 0.55, 0.62)
             end
             love.graphics.printf(
-                (sel and un and "> " or "   ")
-                    .. u.name
-                    .. "  "
-                    .. r
-                    .. "/"
-                    .. u.max
-                    .. (sel and un and " <" or ""),
+                (sel and un and "> " or "   ") .. u.name .. "  " .. r .. "/" .. u.max .. (sel and un and " <" or ""),
                 x,
                 y,
                 w,
@@ -2814,8 +3015,7 @@ local function draw_menu()
             love.graphics.printf(
                 u.desc
                     .. "     "
-                    .. ((not un) and "LOCKED"
-                        or (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS")),
+                    .. ((not un) and "LOCKED" or (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS")),
                 x,
                 y + 20,
                 w,
@@ -2897,13 +3097,7 @@ local function draw_room()
         for z = 1, r.zcols * r.zrows do
             local p = pals[(z - 1) % #pals + 1]
             love.graphics.setColor(p[1], p[2], p[3], 0.35)
-            love.graphics.rectangle(
-                "fill",
-                (z - 1) % r.zcols * r.zw,
-                math.floor((z - 1) / r.zcols) * r.zh,
-                r.zw,
-                r.zh
-            )
+            love.graphics.rectangle("fill", (z - 1) % r.zcols * r.zw, math.floor((z - 1) / r.zcols) * r.zh, r.zw, r.zh)
         end
     end
     -- ombre de contact le long des murs interieurs : profondeur immediate (coins plus fonces par superposition)
@@ -3091,15 +3285,14 @@ local function draw_room()
     end
     -- en enfer : ni Lv ni Zone affichés (le mode n'a pas d'étages ni de progression
     -- visible) ; seule la durée du run compte, le reste est en bas à gauche
-    local hud = inferno
-            and ("%d:%02d"):format(math.floor(time / 60), math.floor(time % 60))
-            or ("Lv %d  Floor %d/%d  %d:%02d"):format(
-                player.level,
-                floor,
-                MAXFLOOR,
-                math.floor(time / 60),
-                math.floor(time % 60)
-            )
+    local hud = inferno and ("%d:%02d"):format(math.floor(time / 60), math.floor(time % 60))
+        or ("Lv %d  Floor %d/%d  %d:%02d"):format(
+            player.level,
+            floor,
+            MAXFLOOR,
+            math.floor(time / 60),
+            math.floor(time % 60)
+        )
     love.graphics.printf(hud, 0, 8, W - 12, "right")
     love.graphics.setColor(0.85, 0.75, 0.95)
     love.graphics.print("Souls " .. meta.souls, 12, 12)
@@ -3108,7 +3301,8 @@ local function draw_room()
     draw_orb(596, 316, 30, novaFrac, 0.2, 0.35, 0.8, not player.nova)
     -- orbe dash a cote de nova : plein = pret, or = etincelles du dash (P_SPARK)
     -- verrouille (orbe vide) tant que dash_core n'est pas obtenu, comme nova
-    local dashFrac = (player.items.dash_core and (player.dashCd > 0 and (1 - player.dashCd / player.dashCdMax) or 1)) or 0
+    local dashFrac = (player.items.dash_core and (player.dashCd > 0 and (1 - player.dashCd / player.dashCdMax) or 1))
+        or 0
     draw_orb(528, 316, 30, dashFrac, 1, 0.85, 0.5, not player.items.dash_core)
     love.graphics.setColor(0.1, 0.1, 0.12)
     love.graphics.rectangle("fill", 218, 334, 204, 12)
@@ -3148,10 +3342,12 @@ local function draw_room()
     end
 
     if loreT < loreDur then
-        -- narration légère : petite police en bas, fondu rapide, le gameplay reste visible
+        -- narration légère : petite police en bas, fondu rapide, le gameplay reste visible ;
+        -- y=316 laisse passer deux lignes (le texte le plus long en fait 63 caractères)
+        -- sans toucher la barre d'XP à 334
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.9, 0.85, 0.95, math.min(1, loreT / 0.4, (loreDur - loreT) / 0.4))
-        love.graphics.printf(loreText, 130, 348, W - 260, "center")
+        love.graphics.printf(loreText, 130, 316, W - 260, "center")
         love.graphics.setColor(1, 1, 1)
         love.graphics.setFont(fontMain)
     end
@@ -3229,16 +3425,22 @@ local function draw_room()
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(0.9, 0.9, 0.9)
-        love.graphics.printf(dead and "YOU DIED" or (inferno and "HELL CLEARED" or "VICTORY"), 0, H / 2 - 30, W, "center")
+        love.graphics.printf(
+            dead and "YOU DIED" or (inferno and "HELL CLEARED" or "VICTORY"),
+            0,
+            H / 2 - 30,
+            W,
+            "center"
+        )
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
         -- en enfer : pas de niveau affiché, le score fait foi
         love.graphics.printf(
             inferno
-                and ("Survived %d:%02d  -  HELL SCORE %d"):format(
-                    math.floor(time / 60),
-                    math.floor(time % 60),
-                    infernoScore
-                )
+                    and ("Survived %d:%02d  -  HELL SCORE %d"):format(
+                        math.floor(time / 60),
+                        math.floor(time % 60),
+                        infernoScore
+                    )
                 or ("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
                     math.floor(time / 60),
                     math.floor(time % 60),
@@ -3283,7 +3485,13 @@ local function draw_room()
         end
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.55, 0.55, 0.62)
-        love.graphics.printf(hint("W/S: SELECT   SPACE: CONFIRM   ESC: RESUME", "DPAD: SELECT   A: CONFIRM   START: RESUME"), 0, 260, W, "center")
+        love.graphics.printf(
+            hint("W/S: SELECT   SPACE: CONFIRM   ESC: RESUME", "DPAD: SELECT   A: CONFIRM   START: RESUME"),
+            0,
+            260,
+            W,
+            "center"
+        )
         love.graphics.setFont(fontMain)
     end
     love.graphics.setCanvas()
