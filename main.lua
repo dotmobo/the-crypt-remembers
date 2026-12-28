@@ -134,6 +134,19 @@ local META_UPG = {
             p.fireRate = p.fireRate * 0.9
         end,
     },
+    {
+        id = "ign",
+        name = "IGNITION",
+        max = 3,
+        base = 75,
+        desc = "R1: DASH IGNITES; +50% BURN/RANK",
+        apply = function(p, r)
+            if r == 1 then
+                p.dashIgnite = true
+            end
+            p.burnMult = p.burnMult * 1.5
+        end,
+    },
 }
 local function meta_upg_str()
     local t = {}
@@ -351,9 +364,11 @@ local function recalc_stats()
     player.fireRate = BASE.fireRate
     player.dashCdMax = BASE.dashCdMax
     player.novaCdMax = BASE.novaCdMax
+    player.burnMult, player.dashIgnite, player.armorMult = 1, false, 1
+    player.novaBurn, player.thorns, player.wraith = false, false, false
     for _, u in ipairs(META_UPG) do
-        for _ = 1, meta.upg[u.id] or 0 do
-            u.apply(player)
+        for r = 1, meta.upg[u.id] or 0 do
+            u.apply(player, r)
         end
     end
     player.nova = player.items.nova_core or false -- nova vient du drop du 1er boss, plus du niveau
@@ -385,8 +400,6 @@ local function recalc_stats()
             end
         end
     end
-    player.burnMult, player.dashIgnite, player.armorMult = 1, false, 1
-    player.novaBurn, player.thorns, player.wraith = false, false, false
     for _, s in ipairs(SYNERGIES) do
         local ok = true
         for tag, n in pairs(s.need) do
@@ -396,7 +409,7 @@ local function recalc_stats()
         end
         if ok then
             if s.id == "pyromancy" then
-                player.burnMult = 2
+                player.burnMult = player.burnMult * 2
             elseif s.id == "symbiosis" then
                 player.dashIgnite = true
             elseif s.id == "ward" then
@@ -1044,7 +1057,7 @@ local function step_enemies(dt, r)
         local gone = false
         if e.burn and e.burn > 0 then
             e.burn = e.burn - dt
-            e.hp = e.hp - 3 * player.burnMult * dt
+            e.hp = e.hp - (1 + player.dmg) * player.burnMult * dt
             if love.math.random() < (player.burnMult > 1 and 0.3 or 0.15) then
                 puff(e.x, e.y - 2, player.burnMult > 1 and 2 or 1, { 1, 1, 1 }, 16, 0.45, nil, nil, "fx_ember")
             end
@@ -1830,6 +1843,13 @@ local function selftest()
     )
     meta.upg.nov, meta.upg.agi, meta.upg.has = 0, 0, 0
     recalc_stats()
+    -- IGNITION : rang 1 allume le dash, chaque rang multiplie les degats de burn
+    local b0 = player.burnMult
+    meta.upg.ign = 1
+    recalc_stats()
+    assert(player.dashIgnite and math.abs(player.burnMult - b0 * 1.5) < 1e-9, "ignition rank 1")
+    meta.upg.ign = 0
+    recalc_stats()
     print("SELFTEST OK")
     reset()
 end
@@ -2266,12 +2286,19 @@ local function draw_menu()
         love.graphics.printf("UPGRADES", 0, 28, W, "center")
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf("SOULS " .. meta.souls, 0, 56, W, "center")
-        local rstep = #META_UPG <= 3 and 52 or 34
-        local y0 = #META_UPG <= 3 and 104 or 92
+        local cols = #META_UPG <= 6 and 1 or 2
+        local rowsPer = math.ceil(#META_UPG / cols)
+        local rstep = cols == 1 and (#META_UPG <= 3 and 52 or 34) or 52
+        local y0 = cols == 1 and #META_UPG > 3 and 92 or 104
         for i, u in ipairs(META_UPG) do
             local r = meta.upg[u.id] or 0
             local sel = i == shopSel
-            local y = y0 + (i - 1) * rstep
+            local c = math.floor((i - 1) / rowsPer)
+            local x, w = 0, W
+            if cols == 2 then
+                x, w = (c == 0 and 8 or 328), 300
+            end
+            local y = y0 + ((i - 1) % rowsPer) * rstep
             if sel then
                 love.graphics.setColor(0.95, 0.85, 0.55)
             else
@@ -2279,17 +2306,17 @@ local function draw_menu()
             end
             love.graphics.printf(
                 (sel and "> " or "   ") .. u.name .. "  " .. r .. "/" .. u.max .. (sel and " <" or ""),
-                0,
+                x,
                 y,
-                W,
+                w,
                 "center"
             )
             love.graphics.setFont(panelFont)
             love.graphics.printf(
                 u.desc .. "     " .. (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS"),
-                0,
+                x,
                 y + 20,
-                W,
+                w,
                 "center"
             )
             love.graphics.setFont(fontMain)
