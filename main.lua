@@ -2322,7 +2322,7 @@ local function draw_room()
             love.graphics.print(name .. (itsTags ~= "" and " (" .. itsTags .. ")" or ""), 40 + col * 300, 68 + row * 20)
         end
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("SYNERGIES", 0, 208, W, "center")
+        love.graphics.printf("SYNERGIES", 0, 208, 320, "center")
         for si, s in ipairs(SYNERGIES) do
             local ok = true
             for tag, n in pairs(s.need) do
@@ -2337,7 +2337,7 @@ local function draw_room()
             end
             local need = {}
             for tag, n in pairs(s.need) do
-                need[#need + 1] = tag .. " x" .. n
+                need[#need + 1] = tag .. " " .. (player.tags[tag] or 0) .. "/" .. n
             end
             table.sort(need)
             love.graphics.print(
@@ -2345,6 +2345,20 @@ local function draw_room()
                 40,
                 228 + (si - 1) * 20
             )
+        end
+        -- STATS : lecture seule des stats derivees (recalc_stats est le seul écrivain)
+        love.graphics.setColor(1, 1, 1)
+        love.graphics.printf("STATS", 320, 208, 320, "center")
+        local statLines = {
+            ("DMG %d"):format(player.dmg),
+            ("HP %d/%d"):format(player.hp, player.maxhp),
+            ("MOV %.0f"):format(player.speed),
+            ("ATK %.1f/s"):format(1 / player.fireRate),
+            ("DASH %.1fs"):format(player.dashCdMax),
+            player.nova and ("NOVA %.1fs"):format(player.novaCdMax) or "NOVA -",
+        }
+        for i, s in ipairs(statLines) do
+            love.graphics.print(s, 340, 228 + (i - 1) * 20)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf("I / tab: close", 0, 336, W, "center")
