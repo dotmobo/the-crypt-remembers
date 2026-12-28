@@ -3436,20 +3436,17 @@ local function draw_room()
             "center"
         )
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
-        -- en enfer : pas de niveau affiché, le score fait foi
+        -- ni level ni floor : la durée suffit ; en enfer le score du mode fait foi
         love.graphics.printf(
             inferno
-                    and ("Survived %d:%02d  -  HELL SCORE %d"):format(
-                        math.floor(time / 60),
-                        math.floor(time % 60),
-                        infernoScore
-                    )
-                or ("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
+                and ("Survived %d:%02d  -  HELL SCORE %d"):format(
                     math.floor(time / 60),
                     math.floor(time % 60),
-                    player.level,
-                    floor,
-                    MAXFLOOR
+                    infernoScore
+                )
+                or ("Survived %d:%02d"):format(
+                    math.floor(time / 60),
+                    math.floor(time % 60)
                 ),
             0,
             H / 2 - 6,
