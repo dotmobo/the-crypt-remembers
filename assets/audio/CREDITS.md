@@ -24,7 +24,7 @@ Kenney (kenney.nl), packs tous CC0 — https://creativecommons.org/publicdomain/
 Impact Sounds (https://kenney.nl/assets/impact-sounds), Digital Audio (https://kenney.nl/assets/digital-audio),
 Sci-Fi Sounds (https://kenney.nl/assets/sci-fi-sounds). Fichiers OGG d'origine, non convertis, renommés :
 
-- shoot : plus de fichier — whoosh d'ignition synthétisé maison dans `src/audio.lua` (pas de licence à créditer), l'ogg Kenney « laserRetro_001 » a été retiré
+- shoot.ogg ← « Fireball », Julien Matthey, OpenGameArt (source freesound 105016), 2015, CC0 : https://opengameart.org/content/fireball-1 — extrait 0,12→0,72 s rogné du wav original (2 s stéréo), fondu en sortie, mixé mono, converti en OGG Vorbis. Repli synthé maison conservé dans `src/audio.lua` si le fichier est absent.
 - hit.ogg ← Impact Sounds « impactGeneric_light_001 » (0,12 s)
 - kill.ogg ← Impact Sounds « impactMetal_heavy_002 » (0,12 s)
 - dash.ogg ← Digital Audio « phaseJump2 » (0,39 s)
@@ -36,5 +36,5 @@ Sci-Fi Sounds (https://kenney.nl/assets/sci-fi-sounds). Fichiers OGG d'origine, 
 ## Remplacer un son
 
 Remplacer le fichier (OGG Vorbis, durée libre, loop géré par le jeu) en conservant le même nom
-(`explore.ogg`, `boss.ogg`, ou un des 7 dans `sfx/`). Si le fichier est absent ou illisible,
+(`explore.ogg`, `boss.ogg`, ou un des 8 dans `sfx/`). Si le fichier est absent ou illisible,
 `src/audio.lua` retombe automatiquement sur la synthèse respective.

@@ -29,19 +29,19 @@ function M.build()
         return math.random() * 2 - 1
     end
     local sfx = {}
-    -- tir : whoosh d'ignition — bruit passe en low-pass dont le cutoff descend (6k->300 Hz)
-    -- plus un grondement sine 150->60 Hz ; synthé maison, pas d'asset (cf. CREDITS)
-    do
+    -- tir : fichier CC0 « Fireball » (cf. CREDITS) ; repli synthé maison, whoosh d'ignition
+    local function shootFireball()
         local y, phase = 0, 0
-        sfx.shoot = synth(function(t, p)
-            local fc = 300 + 6000 * math.exp(-t * 14)
-            local a = 1 - math.exp(-2 * math.pi * fc / 22050) -- rate fixe de synth()
+        return synth(function(t, p)
+            local fc = 300 + 6000 * math.exp(-t * 14) -- rate fixe de synth()
+            local a = 1 - math.exp(-2 * math.pi * fc / 22050)
             y = y + a * (nz() - y)
             phase = phase + 2 * math.pi * (60 + 90 * math.exp(-t * 16)) / 22050
             local env = (1 - p) ^ 1.6 * math.min(1, t * 400)
             return (y * 0.9 + math.sin(phase) * 0.35) * env * 0.5
         end, 0.26)
     end
+    sfx.shoot = audio_file("assets/audio/sfx/shoot.ogg", "static") or shootFireball()
     sfx.hit = audio_file("assets/audio/sfx/hit.ogg", "static")
         or synth(function(_, p)
             return nz() * (1 - p) ^ 3 * 0.35
