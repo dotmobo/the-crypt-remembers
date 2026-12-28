@@ -3,10 +3,10 @@ function love.conf(t)
     t.identity = "game1-proto"
     t.window.title = "Prototype Roguelite"
     t.window.width, t.window.height = 960, 540
-    -- vsync en jeu : sans limite le rendu sature GPU/compositeur (freeze Wayland en plein écran).
-    -- 0 seulement pour les runs scriptés --frames/--shot, qui doivent tourner vite.
-    local argv = table.concat(arg or {}, " ")
-    t.window.vsync = (argv:find("--frames", 1, true) or argv:find("--shot", 1, true)) and 0 or 1
+    -- vsync toujours actif : sans limite le rendu sature GPU/compositeur (freeze Wayland plein écran ;
+    -- dump gdb du 2026-12-28 : hang du pilote GPU Mesa sur un run --shot à vsync=0). Les runs offscreen
+    -- (SDL_VIDEODRIVER=offscreen) n'ont pas de vsync de toute façon, ils restent rapides.
+    t.window.vsync = 1
 end
 
 -- Under --frames/--shot, print errors and exit 1 instead of the blue error screen.
