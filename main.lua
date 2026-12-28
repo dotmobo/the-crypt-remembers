@@ -645,7 +645,7 @@ local function meta_ids_str(tbl, list)
 end
 
 local function meta_save()
-    if check.selftest then
+    if check.selftest or check.soak then
         return
     end
     love.filesystem.write(
@@ -2446,9 +2446,163 @@ local function parse_args(args)
             check.uishot = args[i + 1]
         elseif a == "--lvlshot" then
             check.lvlshot = true
+        elseif a == "--soak" then
+            check.soak = tonumber(args[i + 1]) or 100000
+        elseif a == "--deep" then
+            check.deep = true
         end
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
+end
+
+-- Soak test : un bot à décisions bornées (ennemi le plus proche, sortie, coffre,
+-- puis BFS vers la salle boss) joue de longues runs sur les 4 étages.
+-- Rapporte les pics d'entités et fait échouer le run sur tout état impossible.
+-- La graine est tirée puis affichée : le run est rejouable en la recollant ici.
+local function soak(n)
+    local rseed = love.math.random(1, 1e9)
+    love.math.setRandomSeed(rseed)
+    reset()
+    if check.deep then
+        -- variante finale : étage 4 d'emblée, rejoué après chaque mort
+        floor = MAXFLOOR
+        new_floor()
+    end
+    mode = "play"
+    local st = { deaths = 0, wins = 0, maxfloor = 1, peaks = {} }
+    local caps = { enemies = 80, bullets = 600, ebullets = 800, orbs = 400, particles = 3000 }
+    local function peak(name, t)
+        st.peaks[name] = math.max(st.peaks[name] or 0, #t)
+        assert(#t <= caps[name], "entity leak: " .. name .. "=" .. #t)
+    end
+    local function boss_path()
+        local seen, queue = { [cur] = true }, { { cur, {} } }
+        while #queue > 0 do
+            local entry = table.remove(queue, 1)
+            local r, path = entry[1], entry[2]
+            for d in pairs(r.doors) do
+                local nr = neighbor(r, d)
+                if nr and not seen[nr] then
+                    seen[nr] = true
+                    local p2 = {}
+                    for _, v in ipairs(path) do
+                        p2[#p2 + 1] = v
+                    end
+                    p2[#p2 + 1] = d
+                    if nr.type == "boss" then
+                        return p2
+                    end
+                    queue[#queue + 1] = { nr, p2 }
+                end
+            end
+        end
+        return nil
+    end
+    for f = 1, n do
+        if levelup then
+            levelSel = love.math.random(3)
+            pick_upgrade(levelSel)
+        elseif mode == "shop" then
+            love.keypressed("escape")
+        elseif mode == "title" then
+            menuSel = 1
+            title_activate()
+        elseif dead or victory then
+            if victory then
+                st.wins = st.wins + 1
+            else
+                st.deaths = st.deaths + 1
+                local k = floor .. ":" .. (cur.type or "?")
+                st.dhist = st.dhist or {}
+                st.dhist[k] = (st.dhist[k] or 0) + 1
+            end
+            reset()
+            if check.deep then
+                -- une vie perdue = on rejoue l'étage 4 : le soak arrose la finale en boucle
+                floor = MAXFLOOR
+                new_floor()
+            end
+        elseif f % 6 == 0 then
+            local tx, ty
+            if #enemies > 0 then
+                local best, bd = nil, math.huge
+                for _, e in ipairs(enemies) do
+                    local d = dist2(e, player)
+                    if d < bd then
+                        bd, best = d, e
+                    end
+                end
+                if bd < 50 * 50 then
+                    do_dash() -- réflexe : dash vers la direction de recul en cours
+                end
+                if bd < 80 * 80 then
+                    -- kiting : on recule en gardant la portée d'auto-attaque (100)
+                    tx, ty = player.x + (player.x - best.x), player.y + (player.y - best.y)
+                else
+                    tx, ty = best.x, best.y
+                end
+                tx = math.max(20, math.min(cur.w - 20, tx))
+                ty = math.max(20, math.min(cur.h - 20, ty))
+                if #enemies >= 3 and bd < 60 * 60 then
+                    do_nova() -- encerclé : la nova dégage, le cooldown garde le bot honnête
+                end
+                if player.hp < player.maxhp * 0.4 then
+                    for _, o in ipairs(orbs) do
+                        if o.heal and dist2(o, player) < 160 * 160 then
+                            tx, ty = o.x, o.y
+                            break
+                        end
+                    end
+                end
+            elseif cur.exit then
+                tx, ty = cur.exit.x, cur.exit.y
+            elseif cur.chest then
+                local cp = cur.chestPos or { x = cur.w / 2, y = cur.h / 2 }
+                tx, ty = cp.x, cp.y
+            else
+                local path = boss_path()
+                local gx, gy = gen.GAPOUT[path and path[1] or "e"](cur)
+                tx, ty = gx, gy
+            end
+            testInput = { tx - player.x, ty - player.y }
+            if f % 90 == 0 then
+                do_dash()
+                do_nova()
+            end
+        end
+        st.maxfloor = math.max(st.maxfloor, floor)
+        assert(player.hp <= player.maxhp and player.x == player.x, "impossible player state")
+        if f % 10 == 0 then
+            peak("enemies", enemies)
+            peak("bullets", bullets)
+            peak("ebullets", ebullets)
+            peak("orbs", orbs)
+            peak("particles", particles)
+        end
+        step(STEP)
+    end
+    print(
+        ("SOAK seed=%d steps=%d deaths=%d wins=%d maxfloor=%d/%d peaks enemies=%d bullets=%d ebullets=%d orbs=%d particles=%d")
+            :format(
+                rseed,
+                n,
+                st.deaths,
+                st.wins,
+                st.maxfloor,
+                MAXFLOOR,
+                st.peaks.enemies or 0,
+                st.peaks.bullets or 0,
+                st.peaks.ebullets or 0,
+                st.peaks.orbs or 0,
+                st.peaks.particles or 0
+            )
+    )
+    local dh = {}
+    for k, v in pairs(st.dhist or {}) do
+        dh[#dh + 1] = k .. "=" .. v
+    end
+    print("SOAK deaths by floor:type -> " .. table.concat(dh, " "))
+    love.event.quit()
 end
 
 -- Scènes de debug : runs scriptés et captures d'écran (bossshot/foeshot/invshot/uishot)
@@ -2481,6 +2635,9 @@ local function debug_scenes()
         player.level = 7
         levelup = { opts = { UPGRADES[1], UPGRADES[2], UPGRADES[3] }, t0 = love.timer.getTime() }
         levelSel = 2
+    end
+    if check.soak then
+        soak(check.soak)
     end
     if check.selftest then
         selftest()
