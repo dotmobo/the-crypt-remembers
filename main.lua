@@ -18,7 +18,7 @@ local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
 local testInput -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
-local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles
+local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles, afterimages
 -- dead/victory/invOpen/pauseOpen/levelup : mutuellement exclusifs par construction (guards de keypressed et de step)
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
@@ -528,8 +528,17 @@ local function puff(x, y, n, col, spd, life, dirA, spread, fx)
         local a = dirA and (dirA + (love.math.random() - 0.5) * (spread or 1.2)) or (love.math.random() * math.pi * 2)
         local v = spd * (0.4 + love.math.random() * 0.6)
         local l = life * (0.6 + love.math.random() * 0.4)
-        particles[#particles + 1] =
-            { x = x, y = y, vx = math.cos(a) * v, vy = math.sin(a) * v * 0.45, life = l, max = l, col = col, sz = 1, fx = fx }
+        particles[#particles + 1] = {
+            x = x,
+            y = y,
+            vx = math.cos(a) * v,
+            vy = math.sin(a) * v * 0.45,
+            life = l,
+            max = l,
+            col = col,
+            sz = 1,
+            fx = fx,
+        }
     end
 end
 
@@ -663,8 +672,17 @@ local function do_nova()
     player.novaFlash = 0.3
     if player.novaBurn then
         for a = 0, 7 do
-            puff(player.x + math.cos(a * math.pi / 4) * 20, player.y + math.sin(a * math.pi / 4) * 12,
-                1, { 1, 1, 1 }, 20, 0.4, nil, nil, "fx_ember")
+            puff(
+                player.x + math.cos(a * math.pi / 4) * 20,
+                player.y + math.sin(a * math.pi / 4) * 12,
+                1,
+                { 1, 1, 1 },
+                20,
+                0.4,
+                nil,
+                nil,
+                "fx_ember"
+            )
         end
     end
     for j = #enemies, 1, -1 do
@@ -1314,6 +1332,11 @@ local function selftest()
     puff(0, 0, 2, { 1, 1, 1 }, 10, 0.5, nil, nil, "fx_ember")
     step(STEP)
     assert(#particles > 0 and particles[#particles].fx == "fx_ember", "fx particle not spawned")
+    -- regression signature draw fx : image + quad, pas le quad seul (crashait au premier rendu)
+    local cnv = love.graphics.newCanvas(8, 8)
+    love.graphics.setCanvas(cnv)
+    love.graphics.draw(sprites[particles[#particles].fx], sprites[particles[#particles].fx .. "Q"][1], 0, 0)
+    love.graphics.setCanvas()
     -- inventory panel: toggle pauses and resumes
     love.keypressed("i")
     assert(invOpen, "key i did not open the panel")
@@ -2321,8 +2344,15 @@ local function draw_room()
     local ps = 24 / sprites.player_idle:getHeight()
     for _, a in ipairs(afterimages) do
         love.graphics.setColor(0.6, 0.9, 0.85, 0.35 * a.life / a.max)
-        love.graphics.draw(sprites.player_idle, sprites.playerQ[a.dir + 1],
-            math.floor(a.x - 12), math.floor(a.y - 12), 0, ps, ps)
+        love.graphics.draw(
+            sprites.player_idle,
+            sprites.playerQ[a.dir + 1],
+            math.floor(a.x - 12),
+            math.floor(a.y - 12),
+            0,
+            ps,
+            ps
+        )
     end
     love.graphics.setColor(1, 1, 1)
     love.graphics.draw(
@@ -2344,8 +2374,8 @@ local function draw_room()
     for _, p in ipairs(particles) do
         love.graphics.setColor(p.col[1], p.col[2], p.col[3], math.max(0, p.life / p.max))
         if p.fx then
-            love.graphics.draw(sprites[p.fx .. "Q"][math.min(4, math.floor((1 - p.life / p.max) * 4) + 1)],
-                math.floor(p.x) - 4, math.floor(p.y) - 4)
+            local f = math.min(4, math.floor((1 - p.life / p.max) * 4) + 1)
+            love.graphics.draw(sprites[p.fx], sprites[p.fx .. "Q"][f], math.floor(p.x) - 4, math.floor(p.y) - 4)
         else
             love.graphics.rectangle("fill", math.floor(p.x), math.floor(p.y), p.sz, p.sz)
         end
