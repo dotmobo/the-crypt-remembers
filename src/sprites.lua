@@ -47,6 +47,7 @@ function M.load()
         "bullet_p",
         "bullet_e",
         "chest",
+        "boss-chest",
         "exit",
         "column",
     }) do

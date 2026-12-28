@@ -666,6 +666,7 @@ local function kill_enemy(j)
     if e.boss then
         -- mort du boss : un coffre apparaît à sa place (boss3 = Acolyte : nova_core garanti)
         cur.chest = true
+        cur.chestBoss = true
         cur.chestId = e.boss3 and "nova_core" or nil
         cur.chestPos = { x = e.x, y = e.y }
     end
@@ -1358,7 +1359,9 @@ local function selftest()
         sprites.orb_xp:getWidth() == 12
             and sprites.orb_heal:getWidth() == 12
             and sprites.chest:getWidth() == 32
-            and sprites.chest:getHeight() == 28
+            and sprites.chest:getHeight() == 32
+            and sprites["boss-chest"]:getWidth() == 32
+            and sprites["boss-chest"]:getHeight() == 32
             and sprites.exit:getWidth() == 20,
         "sprites G2c chargés"
     )
@@ -2496,7 +2499,9 @@ local function draw_room()
     love.graphics.setColor(1, 1, 1)
     if r.chest then
         local cp = r.chestPos or { x = r.w / 2, y = r.h / 2 }
-        love.graphics.draw(sprites.chest, cp.x - 8, cp.y - 7, 0, 0.5, 0.5)
+        -- coffre de boss (mort de boss) vs coffre tresor : source 32x32 -> 16x16 a l'ecran
+        local img = r.chestBoss and sprites["boss-chest"] or sprites.chest
+        love.graphics.draw(img, cp.x - 8, cp.y - 8, 0, 0.5, 0.5)
     end
     if r.exit then
         love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5)
