@@ -1,7 +1,7 @@
 -- src/gen.lua : génération procédurale des étages (salles façon Isaac, GDD phase 3a).
 -- Chaîne start -> combats -> trésor (branche) + boss (fin), portes entre voisines.
 local TILE = 16
-local SIZES = { small = { 12, 7 }, normal = { 16, 8 }, big = { 18, 9 } } -- en tuiles
+local SIZES = { small = { 12, 7 }, normal = { 16, 8 }, big = { 18, 9 }, huge = { 20, 11 } } -- en tuiles
 
 local M = {}
 
@@ -57,7 +57,8 @@ function M.genFloor(floor, seed)
         if typ == "fight" then
             sz = ({ "small", "normal", "big" })[rng:random(3)]
         elseif typ == "boss" then
-            sz = "big"
+            -- le 4e étage finit sur une salle immense pour les trois boss ensemble
+            sz = floor == 4 and "huge" or "big"
         end
         local r = {
             gx = gx,

@@ -3,7 +3,7 @@
 -- Génération dans src/gen.lua, sprites dans src/sprites.lua, audio dans src/audio.lua ; le reste tient dans ce fichier.
 local STEP = 1 / 60
 local W, H = 640, 360 -- canvas (pixel art), une salle tient l'écran ; monde logique 320x180 rendu x2
-local MAXFLOOR = 3
+local MAXFLOOR = 4
 local gen = require("src.gen")
 local di = require("data.items")
 local ITEMS, SYNERGIES = di.items, di.synergies
@@ -197,6 +197,7 @@ local LORE = {
     F08B = "THE BELL-KEEPER - The bell tolls for you.",
     F08A = "THE ACOLYTE - Buried you once. Will again.",
     F10 = "Souls carried, names forgotten. One was yours.",
+    F12 = "They are all here. All three.",
 }
 local EPITAPHS = {
     "The crypt keeps what it is given.",
@@ -213,6 +214,7 @@ local TITLE_ITEMS = { "ENTER THE CRYPT", "HOW TO PLAY", "UPGRADES", "ACHIEVEMENT
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 local ACHIEVEMENTS = {
     { id = "descend", name = "DESCEND", desc = "Finish the campaign" },
+    { id = "the_deep", name = "THE DEEP", desc = "Reach floor 4" },
 
     { id = "pyromaniac", name = "PYROMANIAC", desc = "End a run with 8 fire tags" },
     { id = "full_synergy", name = "FULL SYNERGY", desc = "All synergies active in one run" },
@@ -259,6 +261,11 @@ local function mk_enemy(x, y, typ)
         mode = "chase",
     }
     -- un ennemi peut être dessiné avant son premier update (enfants splitter) : anim par défaut
+    -- 4e étage : palier de difficulté dédié, le scaling linéaire par étage ne suffit pas
+    if floor >= 4 then
+        m.hp = m.hp * 1.4
+        m.dmg = m.dmg * 1.3
+    end
     local en = "enemy_" .. m.typ
     if sprites[en .. "_walk"] then
         m.dir = 2
@@ -307,10 +314,12 @@ local function enter_room(r)
     musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
     if r.type == "boss" and not r.cleared then
         if floor == MAXFLOOR then
+            set_lore(LORE.F12, 3)
+        elseif floor == 3 then
             set_lore(LORE.F08, 3)
         elseif floor == 2 then
             set_lore(LORE.F08B, 3)
-        elseif floor == 1 then
+        else
             set_lore(LORE.F08A, 3)
         end
     end
@@ -364,9 +373,18 @@ local function enter_room(r)
                 enemies[#enemies + 1] = mk_enemy(x, y, typ)
             end
         elseif r.type == "boss" then
-            enemies[1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
-            enemies[2] = mk_enemy(r.w - 20, 20)
-            enemies[3] = mk_enemy(20, r.h - 20)
+            if floor == MAXFLOOR then
+                -- finale : les trois boss ensemble dans la grande salle
+                for b = 1, 3 do
+                    local a = (b - 1) / 3 * math.pi * 2
+                    enemies[b] = mk_boss(r.w / 2 + math.cos(a) * 70, r.h / 2 + math.sin(a) * 45, boss_kind(b))
+                end
+                r.chestBoth = true -- le coffre de la finale donne les deux capacités
+            else
+                enemies[1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
+                enemies[2] = mk_enemy(r.w - 20, 20)
+                enemies[3] = mk_enemy(20, r.h - 20)
+            end
             player.bossClean = true
         end
     end
@@ -1469,20 +1487,26 @@ local function step(dt)
     local cp = r.chestPos or { x = r.w / 2, y = r.h / 2 }
     if r.chest and dist2(player, cp) < 225 then
         r.chest = false
-        local id = r.chestId or random_item()
-        r.chestId = nil
-        if id then
-            give_item(id)
+        if r.chestBoth then
+            r.chestBoth = nil
+            give_item("dash_core")
+            give_item("nova_core")
         else
-            local pool = {}
-            for _, u in ipairs(UPGRADES) do
-                if u.id ~= "nova" or player.nova then
-                    pool[#pool + 1] = u
+            local id = r.chestId or random_item()
+            r.chestId = nil
+            if id then
+                give_item(id)
+            else
+                local pool = {}
+                for _, u in ipairs(UPGRADES) do
+                    if u.id ~= "nova" or player.nova then
+                        pool[#pool + 1] = u
+                    end
                 end
+                local u = pool[love.math.random(#pool)]
+                player.upgrades[#player.upgrades + 1] = u.id
+                recalc_stats()
             end
-            local u = pool[love.math.random(#pool)]
-            player.upgrades[#player.upgrades + 1] = u.id
-            recalc_stats()
         end
     end
 
@@ -1492,6 +1516,9 @@ local function step(dt)
     if r.exit and dist2(player, r.exit) < 64 then
         if floor < MAXFLOOR then
             floor = floor + 1
+            if floor == 4 then
+                unlock_ach("the_deep")
+            end
             new_floor()
         else
             victory = true
@@ -2044,6 +2071,35 @@ local function selftest()
     assert(not pauseOpen, "escape did not resume")
     step(STEP)
     assert(time > tp, "world did not resume after unpause")
+    -- 4e étage : la salle finale réunit les trois boss ; l'atteindre débloque THE DEEP
+    floor = 4
+    new_floor()
+    local finale = nil
+    for _, rm in ipairs(rooms) do
+        if rm.type == "boss" then
+            finale = rm
+        end
+    end
+    assert(finale, "floor 4 should have a boss room")
+    assert(finale.w >= 300 and finale.h >= 160, "finale room should be bigger than a normal big room")
+    enter_room(finale)
+    local n3 = 0
+    for _, e in ipairs(enemies) do
+        if e.boss then
+            n3 = n3 + 1
+        end
+    end
+    assert(n3 == 3, "finale room should hold three bosses")
+    reset()
+    floor = 3
+    enemies = {}
+    player.hp = player.maxhp
+    player.invuln = 1
+    cur.exit = { x = player.x, y = player.y }
+    freezeT = 0
+    step(STEP)
+    assert(floor == 4 and meta.ach.the_deep, "reaching floor 4 should unlock the_deep")
+    reset()
     -- title : start lance une run fraîche
     meta.cleared = false -- le bouton unique lance la campagne tant que non débloqué
     mode = "title"
@@ -2816,6 +2872,11 @@ local function draw_room()
             local fs = 16 / fimg:getWidth()
             love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
         end
+    end
+    if floor >= 4 then
+        -- le dernier étage se lit d'un coup d'œil : teinte braise sur le sol
+        love.graphics.setColor(0.35, 0.1, 0.08, 0.16)
+        love.graphics.rectangle("fill", 0, 0, r.w, r.h)
     end
     -- ombre de contact le long des murs interieurs : profondeur immediate (coins plus fonces par superposition)
     for _, band in ipairs({ { 6, 0.1 }, { 3, 0.14 } }) do
