@@ -84,6 +84,7 @@ local meta = {
     fullscreen = false,
     cleared = false,
     bossKills = 0,
+    unl = { dash = false, nova = false, shop = false },
     ach = {},
     items = {},
 }
@@ -215,6 +216,9 @@ local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 local ACHIEVEMENTS = {
     { id = "descend", name = "DESCEND", desc = "Finish the campaign" },
     { id = "the_deep", name = "THE DEEP", desc = "Reach floor 4" },
+    { id = "unl_dash", name = "DASH", desc = "Claim dash from the first boss" },
+    { id = "unl_nova", name = "NOVA", desc = "Claim nova from the second boss" },
+    { id = "unl_shop", name = "OFFERINGS", desc = "Open the upgrades shop with the third boss" },
 
     { id = "pyromaniac", name = "PYROMANIAC", desc = "End a run with 8 fire tags" },
     { id = "full_synergy", name = "FULL SYNERGY", desc = "All synergies active in one run" },
@@ -379,7 +383,6 @@ local function enter_room(r)
                     local a = (b - 1) / 3 * math.pi * 2
                     enemies[b] = mk_boss(r.w / 2 + math.cos(a) * 70, r.h / 2 + math.sin(a) * 45, boss_kind(b))
                 end
-                r.chestBoth = true -- le coffre de la finale donne les deux capacités
             else
                 enemies[1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
                 enemies[2] = mk_enemy(r.w - 20, 20)
@@ -570,6 +573,10 @@ local function meta_load()
                 meta.bossKills = tonumber(bk)
                 sawBK = true
             end
+            local ul = line:match("^unl=([dns]*)$")
+            for c in (ul or ""):gmatch("%a") do
+                meta.unl[c == "d" and "dash" or (c == "n" and "nova" or "shop")] = true
+            end
             local a = line:match("^ach=([%w_,]*)$")
             for id in (a or ""):gmatch("%w+") do
                 meta.ach[id] = true
@@ -592,6 +599,16 @@ local function meta_load()
     end
     if not sawBK and meta.cleared then
         meta.bossKills = 2 -- ancienne sauve : jeu déjà fini, on préserve les rangs ouverts
+    end
+    -- ancienne sauve sans la ligne unl : déblocages reconstruits depuis bossKills
+    -- (ancien schéma : moitiés de rangs au 1er et 2e boss, tout ouvert dès 2)
+    if not sawBK then
+        if meta.bossKills >= 1 then
+            meta.unl.dash = true
+        end
+        if meta.bossKills >= 2 then
+            meta.unl.nova, meta.unl.shop = true, true
+        end
     end
 end
 -- ids en ordre de table : sauvegarde lisible et roundtrip déterministe
@@ -621,6 +638,10 @@ local function meta_save()
             .. (meta.cleared and "1" or "0")
             .. "\nbossKills="
             .. meta.bossKills
+            .. "\nunl="
+            .. (meta.unl.dash and "d" or "")
+                .. (meta.unl.nova and "n" or "")
+                .. (meta.unl.shop and "s" or "")
             .. "\nach="
             .. meta_ids_str(meta.ach, ACHIEVEMENTS)
             .. "\nitems="
@@ -726,6 +747,15 @@ local function reset()
         upgrades = {},
         tags = {},
     }
+    -- déblocages permanents : dash et nova sont portés dès le départ de chaque run
+    if meta.unl.dash then
+        player.items.dash_core = true
+        player.itemList[#player.itemList + 1] = "dash_core"
+    end
+    if meta.unl.nova then
+        player.items.nova_core = true
+        player.itemList[#player.itemList + 1] = "nova_core"
+    end
     recalc_stats()
     player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
@@ -746,16 +776,12 @@ local function start_run()
     mode = "play"
 end
 
--- méta : la première moitié des rangs s'ouvre au premier boss tué, la seconde au second
-local function meta_unlocked(i)
-    return meta.bossKills >= (i <= math.floor(#META_UPG / 2) and 1 or 2)
-end
-
+-- méta : la boutique s'ouvre d'un coup au 3e boss tué (déblocage permanent)
 local function buy_meta(i)
     local u = META_UPG[i]
     local r = meta.upg[u.id] or 0
     local c = u.base * (r + 1)
-    if r >= u.max or not meta_unlocked(i) or meta.souls < c then
+    if r >= u.max or not meta.unl.shop or meta.souls < c then
         return
     end
     meta.souls = meta.souls - c
@@ -840,21 +866,31 @@ local function kill_enemy(j)
         end
         do_shake(8, 0.3)
         musicTarget = 0
-        -- méta : les boss tués ouvrent les moitiés des rangs méta, persisté
+        -- méta : les trois premières morts de boss ouvrent dash, nova et la boutique, pour toujours
         meta.bossKills = meta.bossKills + 1
         if meta.bossKills == 1 then
-            set_lore("HALF THE UPGRADES AWAKE — VISIT THE UPGRADES MENU.", 3)
+            meta.unl.dash = true
+            unlock_ach("unl_dash")
+            set_lore("DASH UNLOCKED FOR GOOD.", 3)
         elseif meta.bossKills == 2 then
-            set_lore("ALL UPGRADES AWAKE — VISIT THE UPGRADES MENU.", 3)
+            meta.unl.nova = true
+            unlock_ach("unl_nova")
+            set_lore("NOVA UNLOCKED FOR GOOD.", 3)
+        elseif meta.bossKills == 3 then
+            meta.unl.shop = true
+            unlock_ach("unl_shop")
+            set_lore("THE UPGRADES SHOP AWAKES.", 3)
         end
         meta_save()
     end -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
-    if e.boss then
-        -- mort du boss : un coffre apparaît à sa place (boss3 = Acolyte : nova_core garanti)
+    if e.boss and floor < MAXFLOOR then
+        -- coffre de boss : les trois premières morts livrent dash puis nova, ensuite un
+        -- objet aléatoire ; la finale du 4e étage n'a pas de coffre, juste la victoire
         cur.chest = true
         cur.chestBoss = true
-        cur.chestId = e.boss3 and "dash_core" or (e.boss2 and "nova_core" or nil)
+        cur.chestId = meta.bossKills == 1 and "dash_core"
+            or (meta.bossKills == 2 and "nova_core" or nil)
         cur.chestPos = { x = e.x, y = e.y }
     end
     if e.typ == "splitter" then
@@ -1487,26 +1523,20 @@ local function step(dt)
     local cp = r.chestPos or { x = r.w / 2, y = r.h / 2 }
     if r.chest and dist2(player, cp) < 225 then
         r.chest = false
-        if r.chestBoth then
-            r.chestBoth = nil
-            give_item("dash_core")
-            give_item("nova_core")
+        local id = r.chestId or random_item()
+        r.chestId = nil
+        if id then
+            give_item(id)
         else
-            local id = r.chestId or random_item()
-            r.chestId = nil
-            if id then
-                give_item(id)
-            else
-                local pool = {}
-                for _, u in ipairs(UPGRADES) do
-                    if u.id ~= "nova" or player.nova then
-                        pool[#pool + 1] = u
-                    end
+            local pool = {}
+            for _, u in ipairs(UPGRADES) do
+                if u.id ~= "nova" or player.nova then
+                    pool[#pool + 1] = u
                 end
-                local u = pool[love.math.random(#pool)]
-                player.upgrades[#player.upgrades + 1] = u.id
-                recalc_stats()
             end
+            local u = pool[love.math.random(#pool)]
+            player.upgrades[#player.upgrades + 1] = u.id
+            recalc_stats()
         end
     end
 
@@ -1670,7 +1700,8 @@ local function selftest()
         end
     end
     assert(not player.nova, "level 3 must not unlock nova anymore")
-    enemies[1] = { x = player.x + 40, y = player.y, r = 10, boss = true, boss3 = true, hp = 1 }
+    meta.bossKills = 0 -- le coffre du 1er boss tué porte dash_core (jalon méta)
+    enemies[1] = { x = player.x + 40, y = player.y, r = 10, boss = true, hp = 1 }
     kill_enemy(1)
     assert(cur.chest and cur.chestId == "dash_core", "first boss did not leave a dash chest")
     give_item("nova_core")
@@ -2041,15 +2072,36 @@ local function selftest()
     assert(got == meta.souls, "meta roundtrip failed")
     assert(gotVit == 2, "meta upg roundtrip failed")
     meta.upg.vit = 0
-    -- boutique : coûts escaladants, plafond de rang, application aux stats de base
-    -- gate : aucun achat tant que les boss ne sont pas tombés (moitiés à 1 et 2 boss)
+    -- déblocages par boss : les 1re/2e/3e morts ouvrent dash, nova et la boutique pour toujours
     meta.bossKills = 0
+    meta.unl = { dash = false, nova = false, shop = false }
+    meta.ach.unl_dash, meta.ach.unl_nova, meta.ach.unl_shop = nil, nil, nil
+    local function fake_boss()
+        return { x = player.x + 40, y = player.y, r = 10, hp = 10, dmg = 1, boss = true }
+    end
+    enemies[1] = fake_boss()
+    kill_enemy(1)
+    assert(meta.unl.dash and meta.ach.unl_dash, "first boss must unlock dash")
+    assert(cur.chest and cur.chestId == "dash_core", "first boss chest must hold dash")
+    enemies[1] = fake_boss()
+    kill_enemy(1)
+    assert(meta.unl.nova and meta.ach.unl_nova and cur.chestId == "nova_core", "second boss must unlock nova")
+    enemies[1] = fake_boss()
+    kill_enemy(1)
+    assert(meta.unl.shop and meta.ach.unl_shop, "third boss must open the shop")
+    -- déblocage permanent : le run suivant démarre avec dash
+    meta.unl.dash = true
+    reset()
+    assert(player.items.dash_core, "dash unlock must be granted at run start")
+    meta.unl.dash, meta.unl.nova, meta.unl.shop = false, false, false
+    meta.bossKills = 0
+    -- boutique : coûts escaladants, plafond de rang, application aux stats de base
+    -- gate : aucun achat tant que le 3e boss n'a pas ouvert la boutique
+    meta.unl.shop = false
     meta.souls = 1000
     buy_meta(1)
     assert(meta.souls == 1000 and meta.upg.vit == 0, "buy_meta must be refused while locked")
-    meta.bossKills = 1
-    buy_meta(5)
-    assert((meta.upg.agi or 0) == 0, "second half must stay locked after a single boss")
+    meta.unl.shop = true
     buy_meta(1)
     assert(meta.upg.vit == 1 and meta.souls == 950, "buy vit rank 1 failed")
     buy_meta(1)
@@ -2090,6 +2142,8 @@ local function selftest()
         end
     end
     assert(n3 == 3, "finale room should hold three bosses")
+    kill_enemy(1)
+    assert(not cur.chest, "finale boss must not drop a chest")
     reset()
     floor = 3
     enemies = {}
@@ -2725,7 +2779,8 @@ local function draw_menu()
             else
                 love.graphics.setColor(0.6, 0.6, 0.6, 0.35)
             end
-            love.graphics.print((meta.ach[a.id] and "+ " or "- ") .. a.name .. " - " .. a.desc, 40, 96 + (i - 1) * 26)
+            -- 11 lignes : interligne réduit pour que la dernière tienne au-dessus de ESC
+            love.graphics.print((meta.ach[a.id] and "+ " or "- ") .. a.name .. " - " .. a.desc, 40, 96 + (i - 1) * 22)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf("ESC: BACK", 0, 336, W, "center")
@@ -2779,7 +2834,7 @@ local function draw_menu()
         love.graphics.printf("UPGRADES", 0, 28, W, "center")
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf("SOULS " .. meta.souls, 0, 56, W, "center")
-        if meta.bossKills < 2 then
+        if not meta.unl.shop then
             love.graphics.setColor(0.95, 0.85, 0.55)
             love.graphics.printf("KILL BOSSES TO UNLOCK UPGRADES", 0, 72, W, "center")
         end
@@ -2796,7 +2851,7 @@ local function draw_menu()
                 x, w = (c == 0 and 8 or 328), 300
             end
             local y = y0 + ((i - 1) % rowsPer) * rstep
-            local un = meta_unlocked(i)
+            local un = meta.unl.shop
             if sel and un then
                 love.graphics.setColor(0.95, 0.85, 0.55)
             elseif not un then
