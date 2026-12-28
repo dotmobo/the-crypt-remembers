@@ -433,6 +433,9 @@ local function recalc_stats()
 end
 
 local function give_item(id)
+    if player.items[id] then
+        return -- pas de doublon dans itemList (coffre déjà consommé)
+    end
     player.items[id] = true
     player.itemList[#player.itemList + 1] = id
     for _, it in ipairs(ITEMS) do
@@ -1248,9 +1251,11 @@ local function step(dt)
     end
 
     -- treasure chest gives an item
-    if r.chest and dist2(player, { x = r.w / 2, y = r.h / 2 }) < 225 then
+    local cp = r.chestPos or { x = r.w / 2, y = r.h / 2 }
+    if r.chest and dist2(player, cp) < 225 then
         r.chest = false
-        local id = random_item()
+        local id = r.chestId or random_item()
+        r.chestId = nil
         if id then
             give_item(id)
         else
@@ -1395,7 +1400,7 @@ local function selftest()
     end
     assert(player.x == fx0 and player.y == fy0, "hit-stop did not freeze")
     assert(freezeT <= 0, "freeze not consumed")
-    -- nova n'est plus liée au niveau : drop garanti du 1er boss (item ramassé)
+    -- nova n'est plus liée au niveau : coffre garanti du 1er boss (chestId nova_core)
     while player.level < 3 do
         gain_xp(player.xpNext - player.xp)
         while levelup do
@@ -1405,11 +1410,7 @@ local function selftest()
     assert(not player.nova, "level 3 must not unlock nova anymore")
     enemies[1] = { x = player.x + 40, y = player.y, r = 10, boss = true, boss3 = true, hp = 1 }
     kill_enemy(1)
-    local novaDrop = false
-    for _, d in ipairs(drops) do
-        novaDrop = novaDrop or d.id == "nova_core"
-    end
-    assert(novaDrop, "first boss did not drop nova_core")
+    assert(cur.chest and cur.chestId == "nova_core", "first boss did not leave a nova chest")
     give_item("nova_core")
     assert(player.nova, "nova_core item did not unlock nova")
     enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 3, speed = 0, dmg = 8 }
@@ -2470,7 +2471,8 @@ local function draw_room()
     -- entities
     love.graphics.setColor(1, 1, 1)
     if r.chest then
-        love.graphics.draw(sprites.chest, r.w / 2 - 8, r.h / 2 - 7, 0, 0.5, 0.5)
+        local cp = r.chestPos or { x = r.w / 2, y = r.h / 2 }
+        love.graphics.draw(sprites.chest, cp.x - 8, cp.y - 7, 0, 0.5, 0.5)
     end
     if r.exit then
         love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5)
