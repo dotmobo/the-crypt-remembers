@@ -1058,10 +1058,10 @@ local function step_enemies(dt, r)
         local e = enemies[i]
         -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
         e.animT = (e.animT or 0) + dt
-        -- les boss n'ont pas de typ : sans ce garde ils hériteraient du sheet enemy_base 8 directions
-        if not e.boss and sprites["enemy_" .. (e.typ or "base") .. "_walk"] then
-            -- ennemi exporté en 8 directions : facing vers le joueur comme le player
-            local en = "enemy_" .. (e.typ or "base")
+        local en = e.boss3 and "boss3" or ("enemy_" .. (e.typ or "base"))
+        -- boss3 exporté en 8 directions ; les autres boss n'ont pas de typ : sans ce garde ils hériteraient du sheet enemy_base
+        if (e.boss3 or not e.boss) and sprites[en .. "_walk"] then
+            -- ennemi et boss3 exportés en 8 directions : facing vers le joueur comme le player
             e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
             if e.mode == "chase" then
                 e.animImg, e.animQ =
@@ -1333,8 +1333,9 @@ local function selftest()
             and sprites.enemy_runner_walk:getWidth() == 3072
             and sprites.boss:getWidth() == 320
             and sprites.boss2:getWidth() == 320
-            and sprites.boss3:getWidth() == 320,
-        "sheets ennemis 8 dirs + boss 5 frames"
+            and sprites.boss3_idle:getWidth() == 512
+            and sprites.boss3_walk:getWidth() == 4096,
+        "sheets ennemis+boss3 8 dirs + boss/boss2 5 frames"
     )
     assert(
         sprites.wall:getWidth() == 32
@@ -2523,7 +2524,7 @@ local function draw_room()
         else
             love.graphics.setColor(1, 1, 1)
         end
-        local fw = e.boss and 32 or 24
+        local fw = e.boss and (e.boss3 and 48 or 32) or 24
         local s = fw / img:getHeight()
         love.graphics.draw(
             img,
