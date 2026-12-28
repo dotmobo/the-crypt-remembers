@@ -2525,8 +2525,6 @@ local function draw_menu()
             W,
             "center"
         )
-        love.graphics.setColor(0.4, 0.4, 0.46)
-        love.graphics.printf(hint("W/S: SELECT   SPACE: CONFIRM   ESC: QUIT", "DPAD: SELECT   A: CONFIRM   START: QUIT"), 0, 336, W, "center")
         love.graphics.setFont(fontMain)
     elseif mode == "options" then
         love.graphics.setColor(0.85, 0.75, 0.95)
