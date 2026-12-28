@@ -1843,13 +1843,12 @@ function love.load(args) -- args: command-line arguments after the game folder
     fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
     love.graphics.setFont(fontMain)
     meta_load()
-    -- Fenêtre maximisée plutôt que plein écran : mutter 51 gèle la session sur les
-    -- fenêtres plein écran XWayland (gel au lancement et à la fermeture, déc. 2026).
-    -- maximize() est un no-op sous SDL/XWayland (pas d'état MAXIMIZED posé, mesuré) ;
-    -- on demande la taille desktop en windowed + position 0,0 : mutter décidera.
+    -- Fenêtrée au lieu du plein écran : mutter 51 gèle la session sur les fenêtres
+    -- plein écran XWayland (gel au lancement et à la fermeture, déc. 2026). Taille
+    -- desktop : mutter la place sous le panneau (0,68 ici), le bas déborde hors
+    -- écran — finish_draw zoome alors le canvas sur la hauteur visible mesurée.
     local dw, dh = love.window.getDesktopDimensions()
     love.window.setMode(dw, dh)
-    love.window.setPosition(0, 0)
     canvas = love.graphics.newCanvas(W, H)
     debug_scenes()
 end
@@ -2080,11 +2079,17 @@ end
 local function finish_draw()
     love.graphics.setCanvas()
     local w, h = love.graphics.getDimensions()
-    -- scale fractionnaire : 2x exact en plein ecran, ~1.94x en fenetre maximisee
-    -- (le panneau GNOME mange ~32px ; avec floor on retomberait a 1x = minuscule)
-    local s = math.max(1, math.min(w / W, h / H))
-    local ox, oy = math.floor((w - W * s) / 2), math.floor((h - H * s) / 2)
+    -- mutter place une fenêtre plus grande que la workarea sous le panneau (0,68
+    -- ici, mesuré via xwininfo) : le bas déborde hors écran. On zoome sur la
+    -- hauteur visible, pas sur la hauteur de fenêtre ; scale fractionnaire
+    -- (~1,87 ici) car le scale entier retomberait à 1× = minuscule.
+    local _, wy = love.window.getPosition()
+    local _, dh = love.window.getDesktopDimensions()
+    local visH = math.min(h, dh - wy)
+    local s = math.max(1, math.min(w / W, visH / H))
+    local ox, oy = math.floor((w - W * s) / 2), math.floor((visH - H * s) / 2)
     view = { scale = s, y = oy }
+    love.graphics.clear(0.04, 0.03, 0.05) -- bandes letterbox : pas de détritus dans la fenêtre
     love.graphics.setColor(1, 1, 1) -- le blit canvas->ecran hérite de la couleur courante : la dernière ligne HUD laisse alpha 0.55
     love.graphics.draw(canvas, ox, oy, 0, s, s)
     if check.frames == check.count and check.shot then
