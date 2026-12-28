@@ -3029,7 +3029,8 @@ local function draw_room()
     end
     -- 2.5D : entites et colonnes dans un seul passe trie par y de pied ; une colonne
     -- derivee devant une entite dont le pied y est plus petit, derriere sinon
-    local ctint = ({ [1] = { 1.0, 0.97, 1.06 }, [2] = { 0.97, 1.02, 1.08 }, [3] = { 1.08, 0.97, 0.95 } })[floor]
+    -- teinte des colonnes par étage ; le fallback évite un crash si un étage sans entrée apparaît
+    local ctint = ({ [1] = { 1.0, 0.97, 1.06 }, [2] = { 0.97, 1.02, 1.08 }, [3] = { 1.08, 0.97, 0.95 }, [4] = { 1.14, 0.9, 0.86 } })[floor] or { 1, 1, 1 }
     local drawlist = {}
     for _, c in ipairs(r.columns) do
         drawlist[#drawlist + 1] = { y = c.y, x = c.x, c = c }
