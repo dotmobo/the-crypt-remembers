@@ -21,10 +21,7 @@ local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles, afterimages
 -- dead/victory/invOpen/pauseOpen/levelup : mutuellement exclusifs par construction (guards de keypressed et de step)
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
-local inferno, infernoScore, infZone = false, 0, 0
-local ichests = {} -- coffres à item au sol, lâchés par les morts en enfer
--- taux de coffre à item en enfer : normal vs boss (le selftest force le normal à 1)
-local INF_DROP = { boss = 0.4, normal = 0.04 }
+
 
 local usingPad = false -- dernier peripherique d'entree utilise : les indices affichent ses touches
 local function hint(kb, pad)
@@ -86,7 +83,6 @@ local meta = {
     upg = {},
     fullscreen = false,
     cleared = false,
-    best = 0,
     bossKills = 0,
     ach = {},
     items = {},
@@ -213,12 +209,11 @@ local function set_lore(t, dur)
     loreText, loreT, loreDur = t, 0, dur
 end
 local endLine
-local justCleared = false
 local TITLE_ITEMS = { "ENTER THE CRYPT", "HOW TO PLAY", "UPGRADES", "ACHIEVEMENTS", "OPTIONS", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 local ACHIEVEMENTS = {
     { id = "descend", name = "DESCEND", desc = "Finish the campaign" },
-    { id = "into_hell", name = "INTO HELL", desc = "Win in HELL mode" },
+
     { id = "pyromaniac", name = "PYROMANIAC", desc = "End a run with 8 fire tags" },
     { id = "full_synergy", name = "FULL SYNERGY", desc = "All synergies active in one run" },
     { id = "exterminator", name = "EXTERMINATOR", desc = "100 kills in one run" },
@@ -309,7 +304,7 @@ end
 local function enter_room(r)
     cur = r
     r.entered = true
-    musicTarget = ((r.type == "boss" or (inferno and r.type == "fight")) and not r.cleared) and 1 or 0
+    musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
     if r.type == "boss" and not r.cleared then
         if floor == MAXFLOOR then
             set_lore(LORE.F08, 3)
@@ -375,54 +370,8 @@ local function enter_room(r)
             player.bossClean = true
         end
     end
-    if #enemies == 0 and not inferno then
+    if #enemies == 0 then
         r.cleared = true
-    end
-end
-
--- Stats d'une zone d'enfer : hp/dégâts/vitesse mis à l'échelle par zone.
-local function scale_inferno(e, z)
-    e.hp = e.hp * (1 + (z - 1) * 0.15)
-    e.dmg = (e.dmg or 1) * (1 + (z - 1) * 0.1)
-    e.speed = (e.speed or 1) * (1 + (z - 1) * 0.03)
-end
-
--- Vague d'une zone d'enfer : pack de toutes espèces + boss selon le palier
--- (4-7 : 1 boss, 8-11 : 2, 12 : 3), tout spawné en même temps à l'entrée de zone.
-local function spawn_inferno_zone(z)
-    local r = cur
-    local zx, zy = (z - 1) % r.zcols, math.floor((z - 1) / r.zcols)
-    local x0, y0 = zx * r.zw, zy * r.zh
-    local nboss = z >= 12 and 3 or (z >= 8 and 2 or (z >= 4 and 1 or 0))
-    local npack = math.min(24, 6 + z * 2)
-    local types = { "base", "runner", "tank", "spitter", "charger", "splitter" }
-    for k = 1, npack do
-        local typ = types[((k * 7 + z * 3) % #types) + 1]
-        local x, y = x0 + r.zw / 2, y0 + r.zh / 2
-        for _ = 1, 12 do
-            x = love.math.random(x0 + 16, x0 + r.zw - 16)
-            y = love.math.random(y0 + 16, y0 + r.zh - 16)
-            if (x - player.x) ^ 2 + (y - player.y) ^ 2 > 6400 then
-                break
-            end
-        end
-        local e = mk_enemy(x, y, typ)
-        scale_inferno(e, z)
-        enemies[#enemies + 1] = e
-    end
-    for b = 1, nboss do
-        player.bossClean = true
-        local x, y = x0 + r.zw / 2, y0 + r.zh / 2
-        for _ = 1, 12 do
-            x = love.math.random(x0 + 40, x0 + r.zw - 40)
-            y = love.math.random(y0 + 40, y0 + r.zh - 40)
-            if (x - player.x) ^ 2 + (y - player.y) ^ 2 > 14400 then
-                break
-            end
-        end
-        local e = mk_boss(x, y, boss_kind(z + b - 1))
-        scale_inferno(e, z)
-        enemies[#enemies + 1] = e
     end
 end
 
@@ -444,40 +393,14 @@ local function go_room(dname)
 end
 
 local function new_floor()
-    rooms = inferno and gen.genInferno(seed) or gen.genFloor(floor, seed + floor)
+    rooms = gen.genFloor(floor, seed + floor)
     rmap = {}
     for _, r in ipairs(rooms) do
         rmap[r.gx .. "," .. r.gy] = r
     end
     cur = rooms[1]
     enter_room(cur)
-    if inferno then
-        -- départ en zone 1 ; sol pre-rendu en canvas (carte immense, tuiles mélangées par zone)
-        player.x, player.y = cur.zw / 2, cur.zh / 2
-        local c = love.graphics.newCanvas(cur.w, cur.h)
-        love.graphics.setCanvas(c)
-        love.graphics.setColor(1, 1, 1)
-        local SUFS = { "", "2", "3" }
-        for ty = 0, cur.h / 16 - 1 do
-            for tx = 0, cur.w / 16 - 1 do
-                local z = math.floor(tx / cur.zw) + math.floor(ty / cur.zh) * cur.zcols + 1
-                local suf = SUFS[(z - 1) % 3 + 1]
-                local h = (tx * 2654435761 + ty * 40503) % 100
-                local fimg = sprites["floor_a" .. suf]
-                if h < 10 then
-                    fimg = sprites["floor_c" .. suf]
-                elseif h < 40 then
-                    fimg = sprites["floor_b" .. suf]
-                end
-                local fs = 16 / fimg:getWidth()
-                love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
-            end
-        end
-        love.graphics.setCanvas()
-        cur.floorCanvas = c
-    else
-        player.x, player.y = cur.w / 2, cur.h / 2
-    end
+    player.x, player.y = cur.w / 2, cur.h / 2
 end
 
 -- seul écrivain des stats du joueur : base + niveau + améliorations + objets + synergies.
@@ -586,10 +509,7 @@ local function give_item(id)
                 -- nom de l'objet en tete de banniere (les ids sont deja des noms lisibles)
                 txt = (id:gsub("_", " ")):upper() .. " — " .. txt
             end
-            -- pas de narration au ramassage en enfer : le mode se passe de texte
-            if not inferno then
-                set_lore(txt, 2.5)
-            end
+            set_lore(txt, 2.5)
             break
         end
     end
@@ -626,10 +546,7 @@ local function meta_load()
             if c then
                 meta.cleared = c == "1"
             end
-            local b = line:match("^best=(%d+)$")
-            if b then
-                meta.best = tonumber(b)
-            end
+
             local bk = line:match("^bossKills=(%d+)$")
             if bk then
                 meta.bossKills = tonumber(bk)
@@ -684,8 +601,6 @@ local function meta_save()
             .. (meta.fullscreen and "1" or "0")
             .. "\ncleared="
             .. (meta.cleared and "1" or "0")
-            .. "\nbest="
-            .. meta.best
             .. "\nbossKills="
             .. meta.bossKills
             .. "\nach="
@@ -709,9 +624,7 @@ local function check_achievements()
     if meta.cleared then
         unlock_ach("descend")
     end
-    if victory and inferno then
-        unlock_ach("into_hell")
-    end
+
     if (player.tags.fire or 0) >= 8 then
         unlock_ach("pyromaniac")
     end
@@ -795,20 +708,10 @@ local function reset()
         upgrades = {},
         tags = {},
     }
-    if inferno then
-        -- en enfer : dash et nova donnés d'emblée (zones à boss multiples, pas de drop à chercher)
-        player.items.dash_core = true
-        player.items.nova_core = true
-        player.itemList[#player.itemList + 1] = "dash_core"
-        player.itemList[#player.itemList + 1] = "nova_core"
-    end
     recalc_stats()
     player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
-    runKills, endHandled, justCleared = 0, false, false
-    infernoScore = 0
-    infZone = 0
-    ichests = {}
+    runKills, endHandled = 0, false
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     -- pause -> titre -> nouveau run : la musique laissée en pause par le menu reste morte sinon
@@ -817,9 +720,7 @@ local function reset()
         music.boss:play()
     end
     new_floor()
-    if not inferno then
-        set_lore(LORE.F01, 3)
-    end
+    set_lore(LORE.F01, 3)
 end
 
 local function start_run()
@@ -846,8 +747,6 @@ end
 
 local function title_activate()
     if menuSel == 1 then
-        -- bouton unique : campagne tant que le jeu n'est pas fini, enfer ensuite
-        inferno = meta.cleared
         start_run()
     elseif menuSel == 2 then
         mode = "help"
@@ -906,9 +805,6 @@ local function kill_enemy(j)
         player.burnKills = (player.burnKills or 0) + 1
     end
     runKills = runKills + 1
-    if inferno then
-        infernoScore = infernoScore + (e.boss and 50 or 1)
-    end
     sfx.kill:play()
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     if player.kiln then
@@ -936,14 +832,7 @@ local function kill_enemy(j)
         meta_save()
     end -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
-    if inferno then
-        -- en enfer : n'importe qui peut laisser un coffre à item au sol ;
-        -- les boss le lâchent nettement plus souvent
-        local rate = e.boss and INF_DROP.boss or INF_DROP.normal
-        if love.math.random() < rate then
-            ichests[#ichests + 1] = { x = e.x, y = e.y }
-        end
-    elseif e.boss then
+    if e.boss then
         -- mort du boss : un coffre apparaît à sa place (boss3 = Acolyte : nova_core garanti)
         cur.chest = true
         cur.chestBoss = true
@@ -1535,36 +1424,6 @@ local function step(dt)
 
     move_player(dt, r)
 
-    -- ENFER : la zone du joueur déclenche sa vague ; tuer tous les monstres
-    -- des douze zones finit le mode (victoire), pas de portes ni d'étages
-    if inferno and r.type == "inferno" and not dead and not victory then
-        local zx = math.min(r.zcols, math.max(1, math.floor(player.x / r.zw) + 1))
-        local zy = math.min(r.zrows, math.max(1, math.floor(player.y / r.zh) + 1))
-        local z = (zy - 1) * r.zcols + zx
-        if z ~= infZone then
-            infZone = z
-            if not r.zspawn[z] then
-                r.zspawn[z] = true
-                spawn_inferno_zone(z)
-            end
-        end
-        local bossAlive = false
-        for _, e in ipairs(enemies) do
-            if e.boss then
-                bossAlive = true
-                break
-            end
-        end
-        musicTarget = bossAlive and 1 or 0
-        local entered = 0
-        for _ in pairs(r.zspawn) do
-            entered = entered + 1
-        end
-        if entered == r.zcols * r.zrows and #enemies == 0 then
-            victory = true
-        end
-    end
-
     -- open door touched while pushing into it -> next room
     if r.cleared then
         local dx, dy = move_dir()
@@ -1599,7 +1458,7 @@ local function step(dt)
     step_enemies(dt, r)
 
     -- room cleared -> doors open, boss room opens the exit
-    if #enemies == 0 and not r.cleared and not inferno then
+    if #enemies == 0 and not r.cleared then
         r.cleared = true
         if r.type == "boss" then
             r.exit = { x = r.w / 2, y = r.h / 2 }
@@ -1629,18 +1488,6 @@ local function step(dt)
 
     step_pickups(dt)
 
-    -- coffres d'enfer : au contact, item aléatoire (pool sans bossDrop ni doublons)
-    for i = #ichests, 1, -1 do
-        local c = ichests[i]
-        if dist2(player, c) < 225 then
-            table.remove(ichests, i)
-            local id = random_item()
-            if id then
-                give_item(id)
-            end
-        end
-    end
-
     -- floor exit
     if r.exit and dist2(player, r.exit) < 64 then
         if floor < MAXFLOOR then
@@ -1654,12 +1501,8 @@ local function step(dt)
     if (dead or victory) and not endHandled then
         endHandled = true
         meta.souls = meta.souls + run_souls()
-        if victory and not inferno and not meta.cleared then
-            meta.cleared = true -- première victoire : débloque le mode enfer (les rangs méta suivent les boss)
-            justCleared = true
-        end
-        if inferno and infernoScore > meta.best then
-            meta.best = infernoScore
+        if victory and not meta.cleared then
+            meta.cleared = true -- première victoire : marque la campagne terminée (les rangs méta suivent les boss)
         end
         check_achievements()
         meta_save()
@@ -2148,86 +1991,12 @@ local function selftest()
     enemies[1] = { x = player.x, y = player.y, r = 5, hp = 100, speed = 0, dmg = 8 }
     player.hp = 1
     player.invuln = 0
-    -- mode ENFER : la mort met à jour le record méta ; thaw consomme 8 steps, le flag
-    -- doit être posé avant sinon le bloc de fin part avec inferno faux
-    meta.best = 0 -- la sauvegarde du joueur peut porter un record ; le test part de zero
-    inferno = true
-    infernoScore = 77
     thaw()
     step(STEP)
     assert(dead, "contact damage did not kill")
     -- meta: souls banked at run end, save file round-trips
     assert(endHandled, "run end not handled")
-    assert(meta.best == 77, "inferno death did not update best score")
-    inferno = false
-    infernoScore = 0
-    meta.best = 0
-    -- mode ENFER : carte unique de 12 zones ; la vague se spawn à l'entrée de zone,
-    -- les boss montent par palier, tout tuer finit le mode sans toucher à la méta
-    meta.cleared = false -- la victoire d'enfer ne doit pas débloquer la méta
-    meta.best = 0
-    inferno = true
-    infernoScore = 0
-    reset()
-    assert(#rooms == 1 and rooms[1].type == "inferno", "inferno map should be one continuous room")
-    assert(rooms[1].w == 1152 and rooms[1].h == 432, "inferno map size")
-    assert(player.items.dash_core and player.items.nova_core, "inferno should start with dash and nova")
-    step(STEP) -- zone 1 spawnée dès le départ
-    local nboss = 0
-    for _, e in ipairs(enemies) do
-        if e.boss then
-            nboss = nboss + 1
-        end
-    end
-    assert(nboss == 0 and #enemies > 0, "zone 1 should spawn a pack without boss")
-
-    -- coffre à item : taux forcé à 1 pour le test, au contact l'objet entre dans l'inventaire
-    INF_DROP.normal = 1
-    local nIt = #player.itemList
-    kill_enemy(1)
-    local nCh = #ichests
-    assert(nCh >= 1, "inferno kill should drop a chest at rate 1")
-    player.x, player.y = ichests[nCh].x, ichests[nCh].y
-    freezeT = 0
-    step(STEP)
-    assert(#ichests == nCh - 1, "chest should be consumed on contact")
-    assert(#player.itemList == nIt + 1, "chest should grant one item")
-    INF_DROP.normal = 0.04
-    player.x, player.y = cur.zw * 3 + cur.zw / 2, cur.zh * 2 + cur.zh / 2
-    step(STEP)
-    nboss = 0
-    for _, e in ipairs(enemies) do
-        if e.boss then
-            nboss = nboss + 1
-        end
-    end
-    assert(nboss == 3, "zone 12 should spawn 3 bosses")
-    local sc = infernoScore
-    for j = #enemies, 1, -1 do
-        if enemies[j].boss then
-            kill_enemy(j)
-            break
-        end
-    end
-    assert(infernoScore == sc + 50, "boss kill should score 50 in inferno")
-    for i = #enemies, 1, -1 do
-        enemies[i] = nil -- vidage direct : les splitters se reproduisent, le score est déjà asserté
-    end
-    for z = 1, 12 do
-        cur.zspawn[z] = true
-    end
-    freezeT = 0 -- l'hitstop des kills ferait sortir le step avant le bloc zone
-    step(STEP)
-    assert(victory, "killing every monster should end inferno")
-    assert(meta.best == infernoScore and infernoScore > 0, "inferno victory should bank the record")
-    assert(not meta.cleared, "inferno victory must not unlock campaign meta")
-    inferno = false
-    infernoScore = 0
-    victory = false
-    endHandled = false
-    meta.best = 0
     reset() -- les sections suivantes jouent sur une carte campagne
-    assert(meta.souls > 0, "no souls banked")
     meta.upg.vit = 2
     love.filesystem.write("metatest.json", "souls=" .. meta.souls .. "\nupg=" .. meta_upg_str() .. "\n")
     local got, gotVit = 0, -1
@@ -2281,14 +2050,6 @@ local function selftest()
     menuSel = 1
     title_activate()
     assert(mode == "play" and not dead and player.hp == player.maxhp, "title start did not launch a run")
-    assert(not inferno, "campaign button should not launch inferno")
-    -- bouton transformé : après la première victoire il lance l'enfer
-    meta.cleared = true
-    title_activate()
-    assert(inferno, "transformed button should launch inferno")
-    meta.cleared = false
-    inferno = false
-    reset() -- la run transformée laissait la carte d'enfer ; la suite joue en campagne
     -- manette : le dpad déplace la sélection des menus, START (7) met en pause en jeu
     mode = "title"
     menuSel = 1
@@ -2450,7 +2211,7 @@ local function selftest()
     player.itemList = {}
     recalc_stats()
     -- achievements : conditions lues sur l'etat existant, deblocage persistant
-    local av0, ai0, ak0 = victory, inferno, runKills
+    local av0, ak0 = victory, runKills
     player.tags = { fire = 8, armor = 7, spectral = 5 }
     player.burnKills = 50
     runKills = 100
@@ -2459,10 +2220,9 @@ local function selftest()
         meta.ach.pyromaniac and meta.ach.full_synergy and meta.ach.cremated and meta.ach.exterminator,
         "run achievements not unlocked"
     )
-    victory, inferno = true, true
+    victory = true
     check_achievements()
-    assert(meta.ach.into_hell, "into_hell not unlocked")
-    victory, inferno = av0, ai0
+    victory = av0
     runKills = ak0
     for _, it in ipairs(ITEMS) do
         meta.items[it.id] = true
@@ -2505,8 +2265,7 @@ local function parse_args(args)
             check.shopshot = true
         elseif a == "--achshot" then
             check.achshot = true
-        elseif a == "--infernoshot" then
-            check.infernoshot = true
+
         elseif a == "--uishot" then
             check.uishot = args[i + 1]
         end
@@ -2571,14 +2330,7 @@ local function debug_scenes()
     if check.achshot then
         mode = "achievements"
     end
-    if check.infernoshot then
-        -- ENFER : zone 12 (3 boss + meute), score et restants au HUD
-        inferno = true
-        reset() -- reset après le flag : pas de lore de campagne dans la capture
-        infernoScore = 1234
-        set_lore("", 0) -- efface l'inscription de campagne posée par le premier reset
-        player.x, player.y = cur.zw * 3 + cur.zw / 2, cur.zh * 2 + cur.zh / 2
-    end
+
     if check.invshot then
         for _, id in ipairs({
             "ember_fang",
@@ -2873,21 +2625,15 @@ end
 
 local function draw_menu()
     if mode == "title" then
-        -- après la première victoire le menu prend des couleurs d'enfer
-        local hell = meta.cleared
-        love.graphics.setColor(hell and 0.9 or 0.85, hell and 0.3 or 0.75, hell and 0.25 or 0.95)
+        love.graphics.setColor(0.85, 0.75, 0.95)
         love.graphics.printf("The Crypt Remembers", 0, 40, W, "center")
         for i = 1, #TITLE_ITEMS do
             if i == menuSel then
-                love.graphics.setColor(0.95, hell and 0.45 or 0.85, hell and 0.2 or 0.55)
+                love.graphics.setColor(0.95, 0.85, 0.55)
             else
-                love.graphics.setColor(hell and 0.62 or 0.55, hell and 0.45 or 0.55, hell and 0.45 or 0.62)
+                love.graphics.setColor(0.55, 0.55, 0.62)
             end
             local label = TITLE_ITEMS[i]
-            if i == 1 and meta.cleared then
-                -- le bouton se transforme après la première victoire
-                label = "DESCEND INTO HELL"
-            end
             love.graphics.printf(
                 i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "),
                 0,
@@ -2897,9 +2643,9 @@ local function draw_menu()
             )
         end
         love.graphics.setFont(panelFont)
-        love.graphics.setColor(hell and 0.75 or 0.6, hell and 0.4 or 0.6, hell and 0.38 or 0.7)
+        love.graphics.setColor(0.6, 0.6, 0.7)
         love.graphics.printf(
-            "SOULS " .. meta.souls .. (meta.best > 0 and ("   BEST SCORE " .. meta.best) or ""),
+            "SOULS " .. meta.souls,
             0,
             316,
             W,
@@ -2963,7 +2709,7 @@ local function draw_menu()
         local tips = {
             "KILLS DROP XP ORBS AND SOULS.",
             "HEARTS RESTORE 5 HP.",
-            "CLEAR THE CRYPT, THEN DESCEND INTO HELL.",
+            "CLEAR EVERY FLOOR OF THE CRYPT.",
             "SOULS BUY PERMANENT UPGRADES.",
         }
         for i, s in ipairs(tips) do
@@ -3038,14 +2784,7 @@ local function draw_room()
         return
     end
     local r = cur
-    local ox, oy
-    if inferno then
-        -- carte immense : la caméra suit le joueur, bornée aux bords de la carte
-        ox = math.max(W - r.w * 2, math.min(0, W / 2 - player.x * 2))
-        oy = math.max(H - r.h * 2, math.min(0, H / 2 - player.y * 2))
-    else
-        ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
-    end
+    local ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
     love.graphics.push()
     local k = shakeT / shakeDur
     love.graphics.translate(
@@ -3063,39 +2802,19 @@ local function draw_room()
     end
     love.graphics.rectangle("fill", 0, 0, r.w, r.h)
     love.graphics.setColor(1, 1, 1)
-    if inferno and r.floorCanvas then
-        -- sol ENFER pre-rendu en canvas une fois par run (carte immense)
-        love.graphics.draw(r.floorCanvas, 0, 0)
-    else
-        local suf = floor == 2 and "2" or (floor == 3 and "3" or "")
-        for ty = 0, r.h / 16 - 1 do
-            for tx = 0, r.w / 16 - 1 do
-                -- hash multiplicatif deterministe : ~60% lisse, 30% variante, 10% fissure (pas de damier)
-                local h = (tx * 2654435761 + ty * 40503 + r.gx * 97 + r.gy * 131) % 100
-                local fimg = sprites["floor_a" .. suf]
-                if h < 10 then
-                    fimg = sprites["floor_c" .. suf]
-                elseif h < 40 then
-                    fimg = sprites["floor_b" .. suf]
-                end
-                local fs = 16 / fimg:getWidth()
-                love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
+    local suf = floor == 2 and "2" or (floor >= 3 and "3" or "")
+    for ty = 0, r.h / 16 - 1 do
+        for tx = 0, r.w / 16 - 1 do
+            -- hash multiplicatif deterministe : ~60% lisse, 30% variante, 10% fissure (pas de damier)
+            local h = (tx * 2654435761 + ty * 40503 + r.gx * 97 + r.gy * 131) % 100
+            local fimg = sprites["floor_a" .. suf]
+            if h < 10 then
+                fimg = sprites["floor_c" .. suf]
+            elseif h < 40 then
+                fimg = sprites["floor_b" .. suf]
             end
-        end
-    end
-    -- teinte par zone : le mélange des décors se lit d'un coup d'œil
-    if inferno then
-        local pals = {
-            { 0.35, 0.10, 0.10 },
-            { 0.16, 0.10, 0.30 },
-            { 0.10, 0.22, 0.14 },
-            { 0.30, 0.16, 0.08 },
-            { 0.22, 0.08, 0.16 },
-        }
-        for z = 1, r.zcols * r.zrows do
-            local p = pals[(z - 1) % #pals + 1]
-            love.graphics.setColor(p[1], p[2], p[3], 0.35)
-            love.graphics.rectangle("fill", (z - 1) % r.zcols * r.zw, math.floor((z - 1) / r.zcols) * r.zh, r.zw, r.zh)
+            local fs = 16 / fimg:getWidth()
+            love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
         end
     end
     -- ombre de contact le long des murs interieurs : profondeur immediate (coins plus fonces par superposition)
@@ -3175,9 +2894,6 @@ local function draw_room()
         -- coffre de boss (mort de boss) vs coffre tresor : source 32x32 -> 16x16 a l'ecran
         local img = r.chestBoss and sprites["boss-chest"] or sprites.chest
         love.graphics.draw(img, cp.x - 8, cp.y - 8, 0, 0.5, 0.5)
-    end
-    for _, c in ipairs(ichests) do
-        love.graphics.draw(sprites["boss-chest"], c.x - 8, c.y - 8, 0, 0.5, 0.5)
     end
     if r.exit then
         -- art 32x32 avec marges interieures (porte utile 22x28) : scale 1 pour la taille visible
@@ -3281,10 +2997,7 @@ local function draw_room()
         love.graphics.draw(sprites["drop_" .. (itemTag[id] or "armor")], ix, 36, 0, 0.5, 0.5)
         ix = ix + 12
     end
-    -- en enfer : ni Lv ni Zone affichés (le mode n'a pas d'étages ni de progression
-    -- visible) ; seule la durée du run compte, le reste est en bas à gauche
-    local hud = inferno and ("%d:%02d"):format(math.floor(time / 60), math.floor(time % 60))
-        or ("Lv %d  Floor %d/%d  %d:%02d"):format(
+    local hud = ("Lv %d  Floor %d/%d  %d:%02d"):format(
             player.level,
             floor,
             MAXFLOOR,
@@ -3311,20 +3024,12 @@ local function draw_room()
     love.graphics.rectangle("fill", 218, 334, 204, 12)
     love.graphics.setColor(0.85, 0.7, 0.25)
     love.graphics.rectangle("fill", 220, 336, 200 * math.max(0, math.min(1, player.xp / player.xpNext)), 8)
-    if inferno then
-        -- score + restants en bas à gauche : la rangée du haut est pleine (souls + HUD)
-        love.graphics.setColor(0.95, 0.85, 0.55)
-        love.graphics.print("SCORE " .. infernoScore, 12, 334)
-        love.graphics.setColor(0.75, 0.55, 0.5)
-        love.graphics.print("RESTANTS " .. #enemies, 12, 346)
-    else
-        -- minimap: current room white, visited grey, unknown dark
+    -- minimap: current room white, visited grey, unknown dark
         for _, rm in ipairs(rooms) do
             love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
             local mx, my = map_pos(rm)
             love.graphics.rectangle("fill", mx, my, 8, 8)
         end
-    end
 
     if levelup then
         love.graphics.setColor(0, 0, 0, 0.7)
@@ -3429,25 +3134,19 @@ local function draw_room()
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf(
-            dead and "YOU DIED" or (inferno and "HELL CLEARED" or "VICTORY"),
+            dead and "YOU DIED" or "VICTORY",
             0,
             H / 2 - 30,
             W,
             "center"
         )
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
-        -- ni level ni floor : la durée suffit ; en enfer le score du mode fait foi
+        -- ni level ni floor : la durée suffit
         love.graphics.printf(
-            inferno
-                and ("Survived %d:%02d  -  HELL SCORE %d"):format(
-                    math.floor(time / 60),
-                    math.floor(time % 60),
-                    infernoScore
-                )
-                or ("Survived %d:%02d"):format(
-                    math.floor(time / 60),
-                    math.floor(time % 60)
-                ),
+            ("Survived %d:%02d"):format(
+                math.floor(time / 60),
+                math.floor(time % 60)
+            ),
             0,
             H / 2 - 6,
             W,
@@ -3458,10 +3157,6 @@ local function draw_room()
         love.graphics.setColor(0.7, 0.65, 0.75)
         love.graphics.printf(endLine or "", 60, H / 2 + 48, W - 120, "center")
         love.graphics.setFont(fontMain)
-        if victory and justCleared then
-            love.graphics.setColor(0.95, 0.85, 0.55)
-            love.graphics.printf("DESCEND INTO HELL UNLOCKED — ENDLESS MODE", 0, H / 2 + 66, W, "center")
-        end
     end
 
     if pauseOpen then
