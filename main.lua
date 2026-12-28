@@ -2120,6 +2120,9 @@ function love.keypressed(key)
             mode = "title"
             return
         end
+        if not meta.cleared then
+            return -- rangs verrouilles : rien a selectionner ni acheter
+        end
         if key == "w" or key == "z" or key == "up" then
             shopSel = (shopSel - 2) % #META_UPG + 1
         elseif key == "s" or key == "down" then
@@ -2406,7 +2409,13 @@ local function draw_menu()
                 love.graphics.setColor(0.55, 0.55, 0.62)
             end
             love.graphics.printf(
-                (sel and "> " or "   ") .. u.name .. "  " .. r .. "/" .. u.max .. (sel and " <" or ""),
+                (sel and meta.cleared and "> " or "   ")
+                    .. u.name
+                    .. "  "
+                    .. r
+                    .. "/"
+                    .. u.max
+                    .. (sel and meta.cleared and " <" or ""),
                 x,
                 y,
                 w,
