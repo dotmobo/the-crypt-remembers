@@ -792,6 +792,21 @@ function love.joystickremoved(j)
     end
 end
 
+local padNavT = 0 -- cooldown : le stick ne doit pas defiler les menus image par image
+local function pad_menu_nav(dt)
+    if not pad or (mode == "play" and not pauseOpen and not levelup) then
+        return
+    end
+    padNavT = padNavT - dt
+    local _, jy = pad:getAxes()
+    if math.abs(jy) <= 0.5 then
+        padNavT = 0
+    elseif padNavT <= 0 then
+        padNavT = 0.3
+        love.keypressed(jy < 0 and "up" or "down")
+    end
+end
+
 local function move_dir()
     if testInput then
         return testInput[1], testInput[2]
@@ -1937,6 +1952,21 @@ local function selftest()
     assert(pauseOpen, "pad start should pause a run")
     love.joystickpressed(nil, 7)
     assert(not pauseOpen, "pad start should unpause a run")
+    -- le stick gauche navigue aussi les menus, avec cooldown entre deux pas
+    mode = "title"
+    menuSel = 2
+    pad = { getAxes = function() return 0, -1 end }
+    pad_menu_nav(0.016)
+    assert(menuSel == 1, "stick up should move menu selection")
+    pad_menu_nav(0.016)
+    assert(menuSel == 1, "stick should not repeat before cooldown")
+    pad = { getAxes = function() return 0, 0 end }
+    pad_menu_nav(0.016)
+    pad = { getAxes = function() return 0, 1 end }
+    pad_menu_nav(0.016)
+    assert(menuSel == 2, "stick down should move menu selection after re-flick")
+    pad = nil
+    mode = "play"
     -- narratif : chaque objet a son lore ; la salle au trésor déclenche son inscription ;
     -- la ligne de fin de run (épitaphe ou révélation) est posée au dernier souffle
     for _, it in ipairs(ITEMS) do
@@ -2346,6 +2376,7 @@ function love.update(dt)
             acc = acc - STEP
         end
     end
+    pad_menu_nav(dt)
     check.count = check.count + 1
 end
 
@@ -2470,6 +2501,7 @@ local function draw_menu()
             { "PAUSE: ESC", "START" },
             { "CONFIRM: SPACE / ENTER", "A" },
             { "BACK: ESC", "B" },
+            { "MENU: ARROWS / W-S", "DPAD / LEFT STICK" },
         }
         love.graphics.setColor(0.55, 0.55, 0.62)
         love.graphics.printf("KEYBOARD", 8, 60, 300, "left")
