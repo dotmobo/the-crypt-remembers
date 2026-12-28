@@ -55,7 +55,14 @@ function M.load()
         sprites.playerWalkQ[i + 1] =
             love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
     end
-    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter" }) do -- étendre la liste à chaque export 8 directions
+    for _, n in ipairs({
+        "enemy_base",
+        "enemy_runner",
+        "enemy_tank",
+        "enemy_spitter",
+        "enemy_charger",
+        "enemy_splitter",
+    }) do -- étendre la liste à chaque export 8 directions
         sprites[n .. "IdleQ"] = {}
         for i = 0, 7 do
             sprites[n .. "IdleQ"][i + 1] =
@@ -75,6 +82,12 @@ function M.load()
         for i = 0, 4 do
             sprites.q[n][i + 1] = love.graphics.newQuad(i * fw, 0, fw, img:getHeight(), img:getWidth(), img:getHeight())
         end
+    end
+    for _, n in ipairs({ "wall", "wall2", "wall3" }) do
+        local img = sprites[n]
+        -- quads demi-tuile : la bande de mur fait 8 px monde, moitie haute/gauche -> pixel 1:1
+        sprites[n .. "Qh"] = love.graphics.newQuad(0, 0, img:getWidth(), img:getHeight() / 2, img)
+        sprites[n .. "Qv"] = love.graphics.newQuad(0, 0, img:getWidth() / 2, img:getHeight(), img)
     end
     return sprites
 end

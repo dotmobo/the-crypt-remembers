@@ -1945,14 +1945,15 @@ local function wall_seg(x, y, w, h, plain)
         love.graphics.rectangle("fill", x, y, w, h)
         return
     end
-    local wimg = sprites["wall" .. (floor == 2 and "2" or (floor == 3 and "3" or ""))]
+    local n = "wall" .. (floor == 2 and "2" or (floor == 3 and "3" or ""))
+    -- quads demi-tuile (haut 32x16 / gauche 16x32) : une copie = 16x8 monde, pixel 1:1 dans la bande
     if h > w then
         for py = 0, h - 1, 16 do
-            love.graphics.draw(wimg, x, y + py, 0, 0.5, math.min(1, (h - py) / 16))
+            love.graphics.draw(sprites[n], sprites[n .. "Qv"], x, y + py, 0, w / 16, math.min(0.5, (h - py) / 32))
         end
     else
         for px = 0, w - 1, 16 do
-            love.graphics.draw(wimg, x + px, y, 0, math.min(1, (w - px) / 16), 0.5)
+            love.graphics.draw(sprites[n], sprites[n .. "Qh"], x + px, y, 0, math.min(0.5, (w - px) / 32), h / 16)
         end
     end
 end
