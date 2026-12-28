@@ -578,11 +578,13 @@ local function meta_load()
                 meta.unl[c == "d" and "dash" or (c == "n" and "nova" or "shop")] = true
             end
             local a = line:match("^ach=([%w_,]*)$")
-            for id in (a or ""):gmatch("%w+") do
+            -- %w ne contient pas le _ : découper sur les virgules, sinon les ids
+            -- à underscore (unl_dash, dash_core) se reconnectent mal au chargement
+            for id in (a or ""):gmatch("[^,]+") do
                 meta.ach[id] = true
             end
             local its = line:match("^items=([%w_,]*)$")
-            for id in (its or ""):gmatch("%w+") do
+            for id in (its or ""):gmatch("[^,]+") do
                 meta.items[id] = true
             end
             local raw = line:match("^upg=([%d,]+)$")
@@ -609,6 +611,17 @@ local function meta_load()
         if meta.bossKills >= 2 then
             meta.unl.nova, meta.unl.shop = true, true
         end
+    end
+    -- rattrapage : un déblocage déjà en sauve mérite son achievement ; sans ça un
+    -- jalon de mort déjà passé (ou une sauve héritée) le rendrait inaccessible à jamais
+    if meta.unl.dash and meta.bossKills >= 1 then
+        unlock_ach("unl_dash")
+    end
+    if meta.unl.nova and meta.bossKills >= 2 then
+        unlock_ach("unl_nova")
+    end
+    if meta.unl.shop and meta.bossKills >= 3 then
+        unlock_ach("unl_shop")
     end
 end
 -- ids en ordre de table : sauvegarde lisible et roundtrip déterministe
@@ -2399,7 +2412,7 @@ local function debug_scenes()
         if uishot == "pause" then
             mode, pauseOpen = "play", true
         else
-            mode = ({ title = "title", help = "help", shop = "shop", options = "options" })[uishot] or "shop"
+            mode = ({ title = "title", help = "help", shop = "shop", options = "options", achievements = "achievements" })[uishot] or "shop"
             if mode == "shop" then
                 meta.souls, meta.upg.vit = 500, 1
             end
