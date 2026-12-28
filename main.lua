@@ -81,7 +81,7 @@ local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2
 
 -- Méta : monnaie (âmes) + améliorations permanentes achetées entre les runs.
 -- Les rangs sont appliqués par recalc_stats() aux stats de base (seul écrivain).
-local meta = { souls = 0, upg = {}, fullscreen = false, cleared = false, best = 0 }
+local meta = { souls = 0, upg = {}, fullscreen = false, cleared = false, best = 0, bossKills = 0 }
 local META_UPG = {
     {
         id = "vit",
@@ -579,6 +579,7 @@ end
 
 -- meta-currency: souls banked at run end, persisted in save dir (meta déclaré près de BASE)
 local function meta_load()
+    local sawBK = false
     if love.filesystem.getInfo("meta.json") then
         for line in love.filesystem.lines("meta.json") do
             local v = line:match("^souls=(%d+)$")
@@ -597,6 +598,11 @@ local function meta_load()
             if b then
                 meta.best = tonumber(b)
             end
+            local bk = line:match("^bossKills=(%d+)$")
+            if bk then
+                meta.bossKills = tonumber(bk)
+                sawBK = true
+            end
             local raw = line:match("^upg=([%d,]+)$")
             local u = {}
             for d in (raw or ""):gmatch("%d+") do
@@ -608,6 +614,9 @@ local function meta_load()
                 end
             end
         end
+    end
+    if not sawBK and meta.cleared then
+        meta.bossKills = 2 -- ancienne sauve : jeu déjà fini, on préserve les rangs ouverts
     end
 end
 local function meta_save()
@@ -626,6 +635,8 @@ local function meta_save()
             .. (meta.cleared and "1" or "0")
             .. "\nbest="
             .. meta.best
+            .. "\nbossKills="
+            .. meta.bossKills
             .. "\n"
     )
 end
@@ -708,11 +719,16 @@ local function start_run()
     mode = "play"
 end
 
+-- méta : la première moitié des rangs s'ouvre au premier boss tué, la seconde au second
+local function meta_unlocked(i)
+    return meta.bossKills >= (i <= math.floor(#META_UPG / 2) and 1 or 2)
+end
+
 local function buy_meta(i)
     local u = META_UPG[i]
     local r = meta.upg[u.id] or 0
     local c = u.base * (r + 1)
-    if r >= u.max or not meta.cleared or meta.souls < c then
+    if r >= u.max or not meta_unlocked(i) or meta.souls < c then
         return
     end
     meta.souls = meta.souls - c
@@ -794,6 +810,14 @@ local function kill_enemy(j)
     if e.boss then
         do_shake(8, 0.3)
         musicTarget = 0
+        -- méta : les boss tués ouvrent les moitiés des rangs méta, persisté
+        meta.bossKills = meta.bossKills + 1
+        if meta.bossKills == 1 then
+            set_lore("HALF THE UPGRADES AWAKE — VISIT THE UPGRADES MENU.", 3)
+        elseif meta.bossKills == 2 then
+            set_lore("ALL UPGRADES AWAKE — VISIT THE UPGRADES MENU.", 3)
+        end
+        meta_save()
     end -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
     if inferno then
@@ -1513,7 +1537,7 @@ local function step(dt)
         endHandled = true
         meta.souls = meta.souls + run_souls()
         if victory and not inferno and not meta.cleared then
-            meta.cleared = true -- première victoire : débloque les rangs méta à jamais
+            meta.cleared = true -- première victoire : débloque le mode enfer (les rangs méta suivent les boss)
             justCleared = true
         end
         if inferno and infernoScore > meta.best then
@@ -2103,12 +2127,14 @@ local function selftest()
     assert(gotVit == 2, "meta upg roundtrip failed")
     meta.upg.vit = 0
     -- boutique : coûts escaladants, plafond de rang, application aux stats de base
-    -- gate : aucun achat tant que la méta n'est pas débloquée (première victoire)
-    meta.cleared = false
+    -- gate : aucun achat tant que les boss ne sont pas tombés (moitiés à 1 et 2 boss)
+    meta.bossKills = 0
     meta.souls = 1000
     buy_meta(1)
     assert(meta.souls == 1000 and meta.upg.vit == 0, "buy_meta must be refused while locked")
-    meta.cleared = true
+    meta.bossKills = 1
+    buy_meta(5)
+    assert((meta.upg.agi or 0) == 0, "second half must stay locked after a single boss")
     buy_meta(1)
     assert(meta.upg.vit == 1 and meta.souls == 950, "buy vit rank 1 failed")
     buy_meta(1)
@@ -2464,9 +2490,6 @@ function love.keypressed(key, scancode)
             mode = "title"
             return
         end
-        if not meta.cleared then
-            return -- rangs verrouilles : rien a selectionner ni acheter
-        end
         if key == "w" or key == "z" or key == "up" then
             shopSel = (shopSel - 2) % #META_UPG + 1
         elseif key == "s" or key == "down" then
@@ -2749,9 +2772,9 @@ local function draw_menu()
         love.graphics.printf("UPGRADES", 0, 28, W, "center")
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf("SOULS " .. meta.souls, 0, 56, W, "center")
-        if not meta.cleared then
+        if meta.bossKills < 2 then
             love.graphics.setColor(0.95, 0.85, 0.55)
-            love.graphics.printf("WIN A RUN TO UNLOCK", 0, 72, W, "center")
+            love.graphics.printf("KILL BOSSES TO UNLOCK UPGRADES", 0, 72, W, "center")
         end
         local cols = #META_UPG <= 6 and 1 or 2
         local rowsPer = math.ceil(#META_UPG / cols)
@@ -2766,21 +2789,22 @@ local function draw_menu()
                 x, w = (c == 0 and 8 or 328), 300
             end
             local y = y0 + ((i - 1) % rowsPer) * rstep
-            if sel and meta.cleared then
+            local un = meta_unlocked(i)
+            if sel and un then
                 love.graphics.setColor(0.95, 0.85, 0.55)
-            elseif not meta.cleared then
+            elseif not un then
                 love.graphics.setColor(0.35, 0.35, 0.42) -- rang verrouille : ligne grisee, pas de doré
             else
                 love.graphics.setColor(0.55, 0.55, 0.62)
             end
             love.graphics.printf(
-                (sel and meta.cleared and "> " or "   ")
+                (sel and un and "> " or "   ")
                     .. u.name
                     .. "  "
                     .. r
                     .. "/"
                     .. u.max
-                    .. (sel and meta.cleared and " <" or ""),
+                    .. (sel and un and " <" or ""),
                 x,
                 y,
                 w,
@@ -2790,7 +2814,7 @@ local function draw_menu()
             love.graphics.printf(
                 u.desc
                     .. "     "
-                    .. ((not meta.cleared) and "LOCKED"
+                    .. ((not un) and "LOCKED"
                         or (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS")),
                 x,
                 y + 20,
@@ -3234,8 +3258,7 @@ local function draw_room()
         love.graphics.setFont(fontMain)
         if victory and justCleared then
             love.graphics.setColor(0.95, 0.85, 0.55)
-            love.graphics.printf("UPGRADES UNLOCKED — VISIT THE UPGRADES MENU", 0, H / 2 + 66, W, "center")
-            love.graphics.printf("DESCEND INTO HELL UNLOCKED — ENDLESS MODE", 0, H / 2 + 82, W, "center")
+            love.graphics.printf("DESCEND INTO HELL UNLOCKED — ENDLESS MODE", 0, H / 2 + 66, W, "center")
         end
     end
 
