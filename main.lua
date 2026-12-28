@@ -1820,9 +1820,11 @@ function love.load(args) -- args: command-line arguments after the game folder
     fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
     love.graphics.setFont(fontMain)
     meta_load()
-    -- borderless fullscreen : fenêtre = écran ; le draw zoome le canvas en entier et centre (pixel art net)
+    -- Fenêtre maximisée plutôt que plein écran : mutter 51 gèle la session sur les
+    -- fenêtres plein écran XWayland (gel au lancement et à la fermeture, déc. 2026).
     local dw, dh = love.window.getDesktopDimensions()
-    love.window.setMode(dw, dh, { fullscreen = true, fullscreentype = "desktop" })
+    love.window.setMode(dw, dh)
+    love.window.maximize()
     canvas = love.graphics.newCanvas(W, H)
     debug_scenes()
 end
@@ -2053,7 +2055,9 @@ end
 local function finish_draw()
     love.graphics.setCanvas()
     local w, h = love.graphics.getDimensions()
-    local s = math.max(1, math.floor(math.min(w / W, h / H))) -- integer scale only
+    -- scale fractionnaire : 2x exact en plein ecran, ~1.94x en fenetre maximisee
+    -- (le panneau GNOME mange ~32px ; avec floor on retomberait a 1x = minuscule)
+    local s = math.max(1, math.min(w / W, h / H))
     local ox, oy = math.floor((w - W * s) / 2), math.floor((h - H * s) / 2)
     view = { scale = s, y = oy }
     love.graphics.setColor(1, 1, 1) -- le blit canvas->ecran hérite de la couleur courante : la dernière ligne HUD laisse alpha 0.55
