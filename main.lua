@@ -327,11 +327,9 @@ local function enter_room(r)
                 vx = 0,
                 vy = 0,
             }
-            -- boss2/boss3 peuvent être dessinés avant leur premier update : anim par défaut comme mk_enemy
-            if enemies[1].boss3 or enemies[1].boss2 then
-                local bn = enemies[1].boss3 and "boss3" or "boss2"
-                enemies[1].animImg, enemies[1].animQ = sprites[bn .. "_idle"], sprites[bn .. "IdleQ"][3]
-            end
+            -- les boss peuvent être dessinés avant leur premier update : anim par défaut comme mk_enemy
+            local bn = enemies[1].boss3 and "boss3" or (enemies[1].boss2 and "boss2" or "boss")
+            enemies[1].animImg, enemies[1].animQ = sprites[bn .. "_idle"], sprites[bn .. "IdleQ"][3]
             enemies[2] = mk_enemy(r.w - 20, 20)
             enemies[3] = mk_enemy(20, r.h - 20)
         end
@@ -556,7 +554,6 @@ local function reset()
         novaFlash = 0,
         animT = 0,
         animS = "idle",
-        animF = 0,
         dir = 2,
         items = {},
         itemList = {},
@@ -1063,10 +1060,10 @@ local function step_enemies(dt, r)
         local e = enemies[i]
         -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
         e.animT = (e.animT or 0) + dt
-        local en = e.boss3 and "boss3" or (e.boss2 and "boss2" or ("enemy_" .. (e.typ or "base")))
-        -- boss2/boss3 exportés en 8 directions ; le boss n'a pas de typ : sans ce garde il hériterait du sheet enemy_base
-        if (e.boss3 or e.boss2 or not e.boss) and sprites[en .. "_walk"] then
-            -- ennemi et boss3 exportés en 8 directions : facing vers le joueur comme le player
+        local en =
+            e.boss3 and "boss3" or (e.boss2 and "boss2" or (e.boss and "boss" or ("enemy_" .. (e.typ or "base"))))
+        -- tous les ennemis et les 3 boss sont exportés en 8 directions : facing vers le joueur comme le player
+        if sprites[en .. "_walk"] then
             e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
             if e.mode == "chase" then
                 e.animImg, e.animQ =
@@ -1076,12 +1073,6 @@ local function step_enemies(dt, r)
             else
                 e.animImg, e.animQ = sprites[en .. "_idle"], sprites[en .. "IdleQ"][e.dir + 1]
             end
-        elseif e.mode == "charge" or e.mode == "telegraph" then
-            e.animF = 4
-        elseif e.mode == "chase" then
-            e.animF = 2 + math.floor(e.animT / 0.15) % 2
-        else
-            e.animF = math.floor(e.animT * 2) % 2
         end
         local gone = false
         if e.burn and e.burn > 0 then
@@ -1336,7 +1327,8 @@ local function selftest()
             and sprites.enemy_splitter_idle:getWidth() == 384
             and sprites.enemy_splitter_walk:getWidth() == 3072
             and sprites.enemy_runner_walk:getWidth() == 3072
-            and sprites.boss:getWidth() == 320
+            and sprites.boss_idle:getWidth() == 512
+            and sprites.boss_walk:getWidth() == 4096
             and sprites.boss2_idle:getWidth() == 512
             and sprites.boss2_walk:getWidth() == 4096
             and sprites.boss3_idle:getWidth() == 512
@@ -2522,9 +2514,7 @@ local function draw_room()
         love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5)
     end
     for _, e in ipairs(enemies) do
-        local qn = e.boss and (e.boss2 and "boss2" or (e.boss3 and "boss3" or "boss"))
-            or ("enemy_" .. (e.typ or "base"))
-        local img = e.animImg or sprites[qn]
+        local img = e.animImg
         if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
             love.graphics.setColor(2.5, 2.5, 2.5)
         elseif e.mode == "charge" then
@@ -2532,11 +2522,11 @@ local function draw_room()
         else
             love.graphics.setColor(1, 1, 1)
         end
-        local fw = (e.boss2 or e.boss3) and 48 or (e.boss and 32 or 24)
+        local fw = e.boss and 48 or 24
         local s = fw / img:getHeight()
         love.graphics.draw(
             img,
-            e.animQ or sprites.q[qn][(e.animF or 0) + 1],
+            e.animQ,
             math.floor(e.x - fw / 2),
             math.floor(e.y - fw / 2),
             0,

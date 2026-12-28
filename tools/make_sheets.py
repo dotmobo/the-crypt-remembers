@@ -6,11 +6,10 @@ import struct, zlib, os
 
 SPR = os.path.join(os.path.dirname(__file__), "..", "assets", "sprites")
 # nom, ligne de séparation haut/bas (bandes de déformation)
-TARGETS = [
-    ("enemy_base", 34), ("enemy_runner", 34), ("enemy_tank", 37),
-    ("enemy_spitter", 40), ("enemy_charger", 36), ("enemy_splitter", 36),
-    ("boss", 48),
-]
+# plus aucun sheet 5 frames : ennemis et 3 boss sont en exports 8 directions
+# cuits par make_player_sheets.py / make_boss_sheets.py ; ce fichier ne sert plus
+# que de helpers read_png/write_png aux autres scripts de bake.
+TARGETS = []
 FRAMES = 5
 
 
