@@ -72,7 +72,7 @@ local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2
 
 -- Méta : monnaie (âmes) + améliorations permanentes achetées entre les runs.
 -- Les rangs sont appliqués par recalc_stats() aux stats de base (seul écrivain).
-local meta = { souls = 0, upg = {} }
+local meta = { souls = 0, upg = {}, fullscreen = false }
 local META_UPG = {
     {
         id = "vit",
@@ -102,6 +102,36 @@ local META_UPG = {
         desc = "-0.1s DASH CD",
         apply = function(p)
             p.dashCdMax = p.dashCdMax - 0.1
+        end,
+    },
+    {
+        id = "nov",
+        name = "NOVA",
+        max = 3,
+        base = 70,
+        desc = "-0.5s NOVA CD",
+        apply = function(p)
+            p.novaCdMax = math.max(1.5, p.novaCdMax - 0.5)
+        end,
+    },
+    {
+        id = "agi",
+        name = "AGILITY",
+        max = 3,
+        base = 60,
+        desc = "+5% SPEED",
+        apply = function(p)
+            p.speed = p.speed * 1.05
+        end,
+    },
+    {
+        id = "has",
+        name = "HASTE",
+        max = 3,
+        base = 65,
+        desc = "-10% ATTACK CD",
+        apply = function(p)
+            p.fireRate = p.fireRate * 0.9
         end,
     },
 }
@@ -141,7 +171,7 @@ local function set_lore(t, dur)
     loreText, loreT, loreDur = t, 0, dur
 end
 local endLine
-local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "QUIT" }
+local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "OPTIONS", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 
 local function dist2(a, b)
@@ -417,10 +447,18 @@ local function meta_load()
             if v then
                 meta.souls = tonumber(v)
             end
-            local u = { line:match("^upg=(%d+),(%d+),(%d+)$") }
-            if #u == 3 then
+            local f = line:match("^fullscreen=(%d+)$")
+            if f then
+                meta.fullscreen = f == "1"
+            end
+            local raw = line:match("^upg=([%d,]+)$")
+            local u = {}
+            for d in (raw or ""):gmatch("%d+") do
+                u[#u + 1] = tonumber(d)
+            end
+            if #u > 0 then
                 for i, up in ipairs(META_UPG) do
-                    meta.upg[up.id] = tonumber(u[i])
+                    meta.upg[up.id] = tonumber(u[i]) or 0
                 end
             end
         end
@@ -430,7 +468,27 @@ local function meta_save()
     if check.selftest then
         return
     end
-    love.filesystem.write("meta.json", "souls=" .. meta.souls .. "\nupg=" .. meta_upg_str() .. "\n")
+    love.filesystem.write(
+        "meta.json",
+        "souls="
+            .. meta.souls
+            .. "\nupg="
+            .. meta_upg_str()
+            .. "\nfullscreen="
+            .. (meta.fullscreen and "1" or "0")
+            .. "\n"
+    )
+end
+
+-- mode d'affichage : fenêtré par défaut — le plein écran XWayland gèle la session
+-- sous mutter 51 (déc. 2026), mais l'utilisateur peut basculer via OPTIONS (persisté).
+local function apply_display_mode()
+    local dw, dh = love.window.getDesktopDimensions()
+    if meta.fullscreen then
+        love.window.setMode(dw, dh, { fullscreen = true, fullscreentype = "desktop" })
+    else
+        love.window.setMode(dw, dh)
+    end
 end
 local function run_souls()
     return runKills + (floor - 1) * 10 + (victory and 25 or 0)
@@ -507,6 +565,8 @@ local function title_activate()
         mode = "help"
     elseif menuSel == 3 then
         mode, shopSel = "shop", 1
+    elseif menuSel == 4 then
+        mode = "options"
     else
         love.event.quit()
     end
@@ -1678,9 +1738,9 @@ local function selftest()
         if v then
             got = tonumber(v)
         end
-        local u = { line:match("^upg=(%d+),(%d+),(%d+)$") }
-        if #u == 3 then
-            gotVit = tonumber(u[1])
+        local raw = line:match("^upg=([%d,]+)$")
+        if raw then
+            gotVit = tonumber(raw:match("^(%d+)"))
         end
     end
     love.filesystem.remove("metatest.json")
@@ -1758,6 +1818,18 @@ local function selftest()
             end
         end
     end
+    -- boutique meta : les 3 nouveaux rangs portent bien sur les stats (recalc_stats)
+    local n0, s0, f0 = player.novaCdMax, player.speed, player.fireRate
+    meta.upg.nov, meta.upg.agi, meta.upg.has = 3, 2, 1
+    recalc_stats()
+    assert(
+        math.abs(player.speed - s0 * 1.05 * 1.05) < 1e-6
+            and math.abs(player.fireRate - f0 * 0.9) < 1e-9
+            and math.abs(player.novaCdMax - math.max(1.5, n0 - 1.5)) < 1e-9,
+        "meta upgrades applied"
+    )
+    meta.upg.nov, meta.upg.agi, meta.upg.has = 0, 0, 0
+    recalc_stats()
     print("SELFTEST OK")
     reset()
 end
@@ -1781,6 +1853,8 @@ local function parse_args(args)
             check.invshot = true
         elseif a == "--colshot" then
             check.colshot = true
+        elseif a == "--shopshot" then
+            check.shopshot = true
         elseif a == "--uishot" then
             check.uishot = args[i + 1]
         end
@@ -1800,7 +1874,7 @@ local function debug_scenes()
         if uishot == "pause" then
             mode, pauseOpen = "play", true
         else
-            mode = ({ title = "title", help = "help", shop = "shop" })[uishot] or "shop"
+            mode = ({ title = "title", help = "help", shop = "shop", options = "options" })[uishot] or "shop"
             if mode == "shop" then
                 meta.souls, meta.upg.vit = 500, 1
             end
@@ -1838,6 +1912,9 @@ local function debug_scenes()
                 break
             end
         end
+    end
+    if check.shopshot then
+        mode, shopSel = "shop", 1
     end
     if check.invshot then
         for _, id in ipairs({
@@ -1884,12 +1961,9 @@ function love.load(args) -- args: command-line arguments after the game folder
     fontMain = love.graphics.newFont("assets/fonts/PressStart2P-Regular.ttf", 16)
     love.graphics.setFont(fontMain)
     meta_load()
-    -- Fenêtrée au lieu du plein écran : mutter 51 gèle la session sur les fenêtres
-    -- plein écran XWayland (gel au lancement et à la fermeture, déc. 2026). Taille
-    -- desktop : mutter la place sous le panneau (0,68 ici), le bas déborde hors
-    -- écran — finish_draw zoome alors le canvas sur la hauteur visible mesurée.
-    local dw, dh = love.window.getDesktopDimensions()
-    love.window.setMode(dw, dh)
+    -- fenêtré par défaut : mutter 51 gèle la session sur les fenêtres plein écran
+    -- XWayland (déc. 2026) ; bascule possible via OPTIONS du menu titre (meta).
+    apply_display_mode()
     canvas = love.graphics.newCanvas(W, H)
     debug_scenes()
 end
@@ -1905,6 +1979,16 @@ function love.keypressed(key)
             menuSel = menuSel % #TITLE_ITEMS + 1
         elseif key == "space" or key == "enter" then
             title_activate()
+        end
+        return
+    end
+    if mode == "options" then
+        if key == "escape" then
+            mode = "title"
+        elseif key == "a" or key == "d" or key == "left" or key == "right" or key == "space" or key == "enter" then
+            meta.fullscreen = not meta.fullscreen
+            apply_display_mode()
+            meta_save()
         end
         return
     end
@@ -2140,6 +2224,17 @@ local function draw_menu()
         love.graphics.setColor(0.4, 0.4, 0.46)
         love.graphics.printf("W/S: SELECT   SPACE: CONFIRM   ESC: QUIT", 0, 336, W, "center")
         love.graphics.setFont(fontMain)
+    elseif mode == "options" then
+        love.graphics.setColor(0.85, 0.75, 0.95)
+        love.graphics.printf("OPTIONS", 0, 32, W, "center")
+        love.graphics.setColor(0.95, 0.85, 0.55)
+        love.graphics.printf("FULLSCREEN: " .. (meta.fullscreen and "ON" or "OFF"), 0, 168, W, "center")
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(0.6, 0.6, 0.7)
+        love.graphics.printf("FULLSCREEN MAY FREEZE THE SESSION (MUTTER 51 BUG)", 0, 216, W, "center")
+        love.graphics.setColor(0.4, 0.4, 0.46)
+        love.graphics.printf("A/D: TOGGLE   ESC: BACK", 0, 336, W, "center")
+        love.graphics.setFont(fontMain)
     elseif mode == "help" then
         love.graphics.setColor(0.85, 0.75, 0.95)
         love.graphics.printf("HOW TO PLAY", 0, 32, W, "center")
@@ -2171,10 +2266,12 @@ local function draw_menu()
         love.graphics.printf("UPGRADES", 0, 28, W, "center")
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf("SOULS " .. meta.souls, 0, 56, W, "center")
+        local rstep = #META_UPG <= 3 and 52 or 34
+        local y0 = #META_UPG <= 3 and 104 or 92
         for i, u in ipairs(META_UPG) do
             local r = meta.upg[u.id] or 0
             local sel = i == shopSel
-            local y = 104 + (i - 1) * 52
+            local y = y0 + (i - 1) * rstep
             if sel then
                 love.graphics.setColor(0.95, 0.85, 0.55)
             else
