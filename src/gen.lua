@@ -72,6 +72,22 @@ function M.genFloor(floor, seed)
             chest = typ == "treasure",
             count = (typ == "fight") and (2 + floor + rng:random(3)) or 0,
         }
+        -- colonnes : salles de combat seulement, parcimonie (50% rien, 30% une, 20% deux en diagonale)
+        r.columns = {}
+        if typ == "fight" and sz ~= "small" then
+            local roll = rng:random(10)
+            local qs = { { 1, 1 }, { 3, 3 }, { 3, 1 }, { 1, 3 } }
+            if roll > 5 and roll <= 8 then
+                local i = rng:random(4)
+                r.columns = { { x = r.w * qs[i][1] / 4, y = r.h * qs[i][2] / 4 } }
+            elseif roll > 8 then
+                local i = (rng:random(2) == 1) and 1 or 3
+                r.columns = {
+                    { x = r.w * qs[i][1] / 4, y = r.h * qs[i][2] / 4 },
+                    { x = r.w * qs[i + 1][1] / 4, y = r.h * qs[i + 1][2] / 4 },
+                }
+            end
+        end
         rooms[#rooms + 1] = r
         byKey[key(gx, gy)] = r
         return r
