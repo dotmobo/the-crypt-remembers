@@ -2,7 +2,7 @@
 -- Combat hybride et level-up par choix de 3 inchangés depuis la phase 2.
 -- Génération dans src/gen.lua ; le reste tient dans ce fichier jusqu'à la phase 3d.
 local STEP = 1 / 60
-local W, H = 640, 360      -- canvas (pixel art), une salle tient l'écran ; monde logique 320x180 rendu x2
+local W, H = 640, 360 -- canvas (pixel art), une salle tient l'écran ; monde logique 320x180 rendu x2
 local MAXFLOOR = 3
 local gen = require("src.gen")
 local di = require("data.items")
@@ -10,22 +10,60 @@ local ITEMS, SYNERGIES = di.items, di.synergies
 local EDATA = require("data.enemies")
 
 -- minimap: east must be right, south must be down (screen space)
-local function map_pos(rm) return W - 92 + (rm.gx + 3) * 10, 12 + (rm.gy + 3) * 10 end
+local function map_pos(rm)
+    return W - 92 + (rm.gx + 3) * 10, 12 + (rm.gy + 3) * 10
+end
 
 local acc, check = 0, { frames = nil, shot = nil, count = 0, selftest = false }
-local testInput  -- selftest only: fake held direction, so doors can be walked through
+local testInput -- selftest only: fake held direction, so doors can be walked through
 local canvas
 local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
 local UPGRADES = {
-    { id = "dmg",  label = "Damage +1",            apply = function(p) p.dmg = p.dmg + 1 end },
-    { id = "spd",  label = "Attack speed +15%",    apply = function(p) p.fireRate = p.fireRate * 0.85 end },
-    { id = "hp",   label = "Max HP +15",           apply = function(p) p.maxhp = p.maxhp + 15 end },
-    { id = "move", label = "Move speed +10%",      apply = function(p) p.speed = p.speed * 1.1 end },
-    { id = "dash", label = "Dash cooldown -0.25s", apply = function(p) p.dashCdMax = math.max(0.4, p.dashCdMax - 0.25) end },
-    { id = "nova", label = "Nova cooldown -1s",    apply = function(p) p.novaCdMax = math.max(1.5, p.novaCdMax - 1) end },
+    {
+        id = "dmg",
+        label = "Damage +1",
+        apply = function(p)
+            p.dmg = p.dmg + 1
+        end,
+    },
+    {
+        id = "spd",
+        label = "Attack speed +15%",
+        apply = function(p)
+            p.fireRate = p.fireRate * 0.85
+        end,
+    },
+    {
+        id = "hp",
+        label = "Max HP +15",
+        apply = function(p)
+            p.maxhp = p.maxhp + 15
+        end,
+    },
+    {
+        id = "move",
+        label = "Move speed +10%",
+        apply = function(p)
+            p.speed = p.speed * 1.1
+        end,
+    },
+    {
+        id = "dash",
+        label = "Dash cooldown -0.25s",
+        apply = function(p)
+            p.dashCdMax = math.max(0.4, p.dashCdMax - 0.25)
+        end,
+    },
+    {
+        id = "nova",
+        label = "Nova cooldown -1s",
+        apply = function(p)
+            p.novaCdMax = math.max(1.5, p.novaCdMax - 1)
+        end,
+    },
 }
 
 -- stats de base du joueur ; toute autre valeur dérive de recalc_stats (phase 4b)
@@ -35,13 +73,42 @@ local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2
 -- Les rangs sont appliqués par recalc_stats() aux stats de base (seul écrivain).
 local meta = { souls = 0, upg = {} }
 local META_UPG = {
-    { id = "vit", name = "VITALITY",  max = 3, base = 50, desc = "+5 MAX HP",     apply = function(p) p.maxhp = p.maxhp + 5 end },
-    { id = "str", name = "STRENGTH",  max = 3, base = 80, desc = "+1 DAMAGE",     apply = function(p) p.dmg = p.dmg + 1 end },
-    { id = "spi", name = "SWIFTNESS", max = 3, base = 60, desc = "-0.1s DASH CD", apply = function(p) p.dashCdMax = p.dashCdMax - 0.1 end },
+    {
+        id = "vit",
+        name = "VITALITY",
+        max = 3,
+        base = 50,
+        desc = "+5 MAX HP",
+        apply = function(p)
+            p.maxhp = p.maxhp + 5
+        end,
+    },
+    {
+        id = "str",
+        name = "STRENGTH",
+        max = 3,
+        base = 80,
+        desc = "+1 DAMAGE",
+        apply = function(p)
+            p.dmg = p.dmg + 1
+        end,
+    },
+    {
+        id = "spi",
+        name = "SWIFTNESS",
+        max = 3,
+        base = 60,
+        desc = "-0.1s DASH CD",
+        apply = function(p)
+            p.dashCdMax = p.dashCdMax - 0.1
+        end,
+    },
 }
 local function meta_upg_str()
     local t = {}
-    for _, u in ipairs(META_UPG) do t[#t + 1] = meta.upg[u.id] or 0 end
+    for _, u in ipairs(META_UPG) do
+        t[#t + 1] = meta.upg[u.id] or 0
+    end
     return table.concat(t, ",")
 end
 
@@ -69,7 +136,9 @@ local EPITAPHS = {
     "Sleep. The descent is patient.",
 }
 local loreText, loreT, loreDur = "", 0, 0
-local function set_lore(t, dur) loreText, loreT, loreDur = t, 0, dur end
+local function set_lore(t, dur)
+    loreText, loreT, loreDur = t, 0, dur
+end
 local endLine
 local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
@@ -82,8 +151,11 @@ end
 local function mk_enemy(x, y, typ)
     local st = EDATA[typ or "base"]
     local speed = st.speed
-    if typ ~= "runner" then speed = math.min(70, st.speed + floor * 4) end
-    local m = { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base", mode = "chase" }
+    if typ ~= "runner" then
+        speed = math.min(70, st.speed + floor * 4)
+    end
+    local m =
+        { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base", mode = "chase" }
     -- un ennemi peut être dessiné avant son premier update (enfants splitter) : anim par défaut
     local en = "enemy_" .. m.typ
     if sprites[en .. "_walk"] then
@@ -99,10 +171,18 @@ local function enter_room(r)
     r.entered = true
     musicTarget = (r.type == "boss" and not r.cleared) and 1 or 0
     if r.type == "boss" and not r.cleared then
-        if floor == MAXFLOOR then set_lore(LORE.F08, 5) elseif floor == 2 then set_lore(LORE.F08B, 5)
-        elseif floor == 1 then set_lore(LORE.F08A, 5) end
+        if floor == MAXFLOOR then
+            set_lore(LORE.F08, 5)
+        elseif floor == 2 then
+            set_lore(LORE.F08B, 5)
+        elseif floor == 1 then
+            set_lore(LORE.F08A, 5)
+        end
     end
-    if r.lore and not r.loreDone then r.loreDone = true set_lore(LORE[r.lore], 4.5) end
+    if r.lore and not r.loreDone then
+        r.loreDone = true
+        set_lore(LORE[r.lore], 4.5)
+    end
     enemies, orbs = r.enemies or {}, r.orbs or {}
     particles = {}
     r.enemies, r.orbs = enemies, orbs
@@ -121,43 +201,76 @@ local function enter_room(r)
             end
             for k = 1, r.count do
                 local typ = "base"
-                if k % 4 == 0 then typ = "runner" elseif k % 5 == 0 then typ = "tank"
-            elseif k % 6 == 0 then typ = "spitter" elseif k % 7 == 0 then typ = "charger"
-            elseif k % 8 == 0 then typ = "splitter" end
+                if k % 4 == 0 then
+                    typ = "runner"
+                elseif k % 5 == 0 then
+                    typ = "tank"
+                elseif k % 6 == 0 then
+                    typ = "spitter"
+                elseif k % 7 == 0 then
+                    typ = "charger"
+                elseif k % 8 == 0 then
+                    typ = "splitter"
+                end
                 local x, y = 12, 12
-                for _ = 1, 10 do  -- not on the entry point, not at room centre
+                for _ = 1, 10 do -- not on the entry point, not at room centre
                     x, y = love.math.random(12, r.w - 12), love.math.random(12, r.h - 12)
                     local ok = (x - r.w / 2) ^ 2 + (y - r.h / 2) ^ 2 > 1600
                     for _, g in ipairs(gaps) do
-                        if (x - g.x) ^ 2 + (y - g.y) ^ 2 <= 576 then ok = false end
+                        if (x - g.x) ^ 2 + (y - g.y) ^ 2 <= 576 then
+                            ok = false
+                        end
                     end
-                    if ok then break end
+                    if ok then
+                        break
+                    end
                 end
                 enemies[#enemies + 1] = mk_enemy(x, y, typ)
             end
         elseif r.type == "boss" then
             local b2 = floor == 2
             local b3 = floor == 1
-            enemies[1] = { x = r.w / 2, y = r.h / 2, r = 10, hp = 50 + floor * 30,
-                           speed = b3 and 24 or (b2 and 26 or 32), dmg = b3 and 10 or (b2 and 12 or 15),
-                           boss = true, boss2 = b2 or nil, boss3 = b3 or nil, maxhp = 50 + floor * 30, mode = "chase", t = 1.5,
-                           next = b2 and "peal" or "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
+            enemies[1] = {
+                x = r.w / 2,
+                y = r.h / 2,
+                r = 10,
+                hp = 50 + floor * 30,
+                speed = b3 and 24 or (b2 and 26 or 32),
+                dmg = b3 and 10 or (b2 and 12 or 15),
+                boss = true,
+                boss2 = b2 or nil,
+                boss3 = b3 or nil,
+                maxhp = 50 + floor * 30,
+                mode = "chase",
+                t = 1.5,
+                next = b2 and "peal" or "ring",
+                tx = 0,
+                ty = 0,
+                vx = 0,
+                vy = 0,
+            }
             enemies[2] = mk_enemy(r.w - 20, 20)
             enemies[3] = mk_enemy(20, r.h - 20)
         end
     end
-    if #enemies == 0 then r.cleared = true end
+    if #enemies == 0 then
+        r.cleared = true
+    end
 end
 
 local function neighbor(r, dname)
     for _, d in ipairs(gen.DIRS) do
-        if d.n == dname then return rmap[(r.gx + d.dx) .. "," .. (r.gy + d.dy)] end
+        if d.n == dname then
+            return rmap[(r.gx + d.dx) .. "," .. (r.gy + d.dy)]
+        end
     end
 end
 
 local function go_room(dname)
     local nr = neighbor(cur, dname)
-    if not nr or not cur.cleared then return end
+    if not nr or not cur.cleared then
+        return
+    end
     enter_room(nr)
     player.x, player.y = gen.GAP[gen.OPP[dname]](nr)
 end
@@ -165,7 +278,9 @@ end
 local function new_floor()
     rooms = gen.genFloor(floor, seed + floor)
     rmap = {}
-    for _, r in ipairs(rooms) do rmap[r.gx .. "," .. r.gy] = r end
+    for _, r in ipairs(rooms) do
+        rmap[r.gx .. "," .. r.gy] = r
+    end
     cur = rooms[1]
     enter_room(cur)
     player.x, player.y = cur.w / 2, cur.h / 2
@@ -182,23 +297,34 @@ local function recalc_stats()
     player.dashCdMax = BASE.dashCdMax
     player.novaCdMax = BASE.novaCdMax
     for _, u in ipairs(META_UPG) do
-        for _ = 1, meta.upg[u.id] or 0 do u.apply(player) end
+        for _ = 1, meta.upg[u.id] or 0 do
+            u.apply(player)
+        end
     end
     player.nova = player.level >= 3
     for _, id in ipairs(player.upgrades) do
         for _, u in ipairs(UPGRADES) do
-            if u.id == id then u.apply(player) break end
+            if u.id == id then
+                u.apply(player)
+                break
+            end
         end
     end
     player.tags = {}
     for _, id in ipairs(player.itemList) do
         for _, it in ipairs(ITEMS) do
             if it.id == id then
-                for _, t in ipairs(it.tags) do player.tags[t] = (player.tags[t] or 0) + 1 end
+                for _, t in ipairs(it.tags) do
+                    player.tags[t] = (player.tags[t] or 0) + 1
+                end
                 for k, v in pairs(it.mods) do
-                    if k == "dashCd" then player.dashCdMax = math.max(0.4, player.dashCdMax + v)
-                    elseif k == "novaCd" then player.novaCdMax = math.max(1.5, player.novaCdMax + v)
-                    else player[k] = player[k] + v end
+                    if k == "dashCd" then
+                        player.dashCdMax = math.max(0.4, player.dashCdMax + v)
+                    elseif k == "novaCd" then
+                        player.novaCdMax = math.max(1.5, player.novaCdMax + v)
+                    else
+                        player[k] = player[k] + v
+                    end
                 end
                 break
             end
@@ -208,14 +334,25 @@ local function recalc_stats()
     player.novaBurn, player.thorns = false, false
     for _, s in ipairs(SYNERGIES) do
         local ok = true
-        for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
+        for tag, n in pairs(s.need) do
+            if (player.tags[tag] or 0) < n then
+                ok = false
+            end
+        end
         if ok then
-            if s.id == "pyromancy" then player.burnMult = 2
-            elseif s.id == "symbiosis" then player.dashIgnite = true
-            elseif s.id == "ward" then player.armorMult = 0.7
-            elseif s.id == "ember_storm" then player.novaBurn = true
-            elseif s.id == "wraith_step" then player.dashCdMax = player.dashCdMax * 0.8
-            elseif s.id == "spiked_ward" then player.thorns = true end
+            if s.id == "pyromancy" then
+                player.burnMult = 2
+            elseif s.id == "symbiosis" then
+                player.dashIgnite = true
+            elseif s.id == "ward" then
+                player.armorMult = 0.7
+            elseif s.id == "ember_storm" then
+                player.novaBurn = true
+            elseif s.id == "wraith_step" then
+                player.dashCdMax = player.dashCdMax * 0.8
+            elseif s.id == "spiked_ward" then
+                player.thorns = true
+            end
         end
     end
     player.hp = math.min(hp + math.max(0, player.maxhp - oldMax), player.maxhp)
@@ -224,16 +361,25 @@ end
 local function give_item(id)
     player.items[id] = true
     player.itemList[#player.itemList + 1] = id
-    for _, it in ipairs(ITEMS) do if it.id == id and it.lore then set_lore(it.lore, 4) break end end
+    for _, it in ipairs(ITEMS) do
+        if it.id == id and it.lore then
+            set_lore(it.lore, 4)
+            break
+        end
+    end
     recalc_stats()
 end
 
 local function random_item()
     local pool = {}
     for _, it in ipairs(ITEMS) do
-        if not player.items[it.id] then pool[#pool + 1] = it.id end
+        if not player.items[it.id] then
+            pool[#pool + 1] = it.id
+        end
     end
-    if #pool == 0 then return nil end
+    if #pool == 0 then
+        return nil
+    end
     return pool[love.math.random(#pool)]
 end
 
@@ -242,31 +388,59 @@ local function meta_load()
     if love.filesystem.getInfo("meta.json") then
         for line in love.filesystem.lines("meta.json") do
             local v = line:match("^souls=(%d+)$")
-            if v then meta.souls = tonumber(v) end
+            if v then
+                meta.souls = tonumber(v)
+            end
             local u = { line:match("^upg=(%d+),(%d+),(%d+)$") }
             if #u == 3 then
-                for i, up in ipairs(META_UPG) do meta.upg[up.id] = tonumber(u[i]) end
+                for i, up in ipairs(META_UPG) do
+                    meta.upg[up.id] = tonumber(u[i])
+                end
             end
         end
     end
 end
 local function meta_save()
-    if check.selftest then return end
+    if check.selftest then
+        return
+    end
     love.filesystem.write("meta.json", "souls=" .. meta.souls .. "\nupg=" .. meta_upg_str() .. "\n")
 end
 local function run_souls()
     return runKills + (floor - 1) * 10 + (victory and 25 or 0)
 end
 
+-- déclarés avant reset() : sinon reset() écrirait des globales au lieu des états de jeu
+local shakeT, shakeDur, shakeAmp, freezeT = 0, 1, 0, 0
+
 local function reset()
     seed = love.math.random(1, 1000000000)
     floor = 1
     player = {
-        x = 0, y = 0, r = 8, fx = 1, fy = 0, fireCd = 0, invuln = 0,
-        level = 1, xp = 0, xpNext = 5,
-        dashT = 0, dashVx = 0, dashVy = 0, dashCd = 0, novaCd = 0, novaFlash = 0,
-        animT = 0, animS = "idle", animF = 0, dir = 2,
-        items = {}, itemList = {}, upgrades = {}, tags = {},
+        x = 0,
+        y = 0,
+        r = 8,
+        fx = 1,
+        fy = 0,
+        fireCd = 0,
+        invuln = 0,
+        level = 1,
+        xp = 0,
+        xpNext = 5,
+        dashT = 0,
+        dashVx = 0,
+        dashVy = 0,
+        dashCd = 0,
+        novaCd = 0,
+        novaFlash = 0,
+        animT = 0,
+        animS = "idle",
+        animF = 0,
+        dir = 2,
+        items = {},
+        itemList = {},
+        upgrades = {},
+        tags = {},
     }
     recalc_stats()
     player.hp = player.maxhp
@@ -275,7 +449,10 @@ local function reset()
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     -- pause -> titre -> nouveau run : la musique laissée en pause par le menu reste morte sinon
-    if not music.explore:isPlaying() then music.explore:play() music.boss:play() end
+    if not music.explore:isPlaying() then
+        music.explore:play()
+        music.boss:play()
+    end
     new_floor()
     set_lore(LORE.F01, 5)
 end
@@ -289,36 +466,52 @@ local function buy_meta(i)
     local u = META_UPG[i]
     local r = meta.upg[u.id] or 0
     local c = u.base * (r + 1)
-    if r >= u.max or meta.souls < c then return end
+    if r >= u.max or meta.souls < c then
+        return
+    end
     meta.souls = meta.souls - c
     meta.upg[u.id] = r + 1
     meta_save()
 end
 
 local function title_activate()
-    if menuSel == 1 then start_run()
-    elseif menuSel == 2 then mode = "help"
-    elseif menuSel == 3 then mode, shopSel = "shop", 1
-    else love.event.quit() end
+    if menuSel == 1 then
+        start_run()
+    elseif menuSel == 2 then
+        mode = "help"
+    elseif menuSel == 3 then
+        mode, shopSel = "shop", 1
+    else
+        love.event.quit()
+    end
 end
 
 local function pause_activate()
-    if pauseSel == 1 then pauseOpen = false
-    elseif pauseSel == 2 then mode = "title"
-    else love.event.quit() end
+    if pauseSel == 1 then
+        pauseOpen = false
+    elseif pauseSel == 2 then
+        mode = "title"
+    else
+        love.event.quit()
+    end
 end
 
 -- particules : petits carrés pixel avec fondu d'alpha (poussière, sang, étincelles)
-local shakeT, shakeDur, shakeAmp, freezeT = 0, 1, 0, 0
-local function do_shake(amp, dur) shakeT, shakeDur, shakeAmp = dur, dur, amp end
-local P_BLOOD, P_BLOODD, P_DUST, P_SPARK = { 0.76, 0.16, 0.22 }, { 0.45, 0.08, 0.13 }, { 0.42, 0.38, 0.48 }, { 1, 0.85, 0.5 }
+local function do_shake(amp, dur)
+    shakeT, shakeDur, shakeAmp = dur, dur, amp
+end
+local P_BLOOD, P_BLOODD, P_DUST, P_SPARK =
+    { 0.76, 0.16, 0.22 }, { 0.45, 0.08, 0.13 }, { 0.42, 0.38, 0.48 }, { 1, 0.85, 0.5 }
 local function puff(x, y, n, col, spd, life, dirA, spread)
-    if #particles > 400 then return end
-    for i = 1, n do
+    if #particles > 400 then
+        return
+    end
+    for _ = 1, n do
         local a = dirA and (dirA + (love.math.random() - 0.5) * (spread or 1.2)) or (love.math.random() * math.pi * 2)
         local v = spd * (0.4 + love.math.random() * 0.6)
         local l = life * (0.6 + love.math.random() * 0.4)
-        particles[#particles + 1] = { x = x, y = y, vx = math.cos(a) * v, vy = math.sin(a) * v * 0.45, life = l, max = l, col = col, sz = 1 }
+        particles[#particles + 1] =
+            { x = x, y = y, vx = math.cos(a) * v, vy = math.sin(a) * v * 0.45, life = l, max = l, col = col, sz = 1 }
     end
 end
 
@@ -329,7 +522,10 @@ local function kill_enemy(j)
     orbs[#orbs + 1] = { x = e.x, y = e.y }
     puff(e.x, e.y, 12, P_BLOOD, 80, 0.45)
     puff(e.x, e.y, 5, P_BLOODD, 60, 0.5)
-    if e.boss then do_shake(8, 0.3) musicTarget = 0 end  -- shake réservé aux moments qui comptent : boss et touché joueur
+    if e.boss then
+        do_shake(8, 0.3)
+        musicTarget = 0
+    end -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
     if e.typ == "splitter" then
         for k = 1, 2 do
@@ -340,9 +536,13 @@ local function kill_enemy(j)
     end
     if love.math.random(100) <= 8 then
         local id = random_item()
-        if id then drops[#drops + 1] = { x = e.x, y = e.y, id = id } end
+        if id then
+            drops[#drops + 1] = { x = e.x, y = e.y, id = id }
+        end
     end
-    if love.math.random(100) <= 7 then orbs[#orbs + 1] = { x = e.x, y = e.y, heal = true } end
+    if love.math.random(100) <= 7 then
+        orbs[#orbs + 1] = { x = e.x, y = e.y, heal = true }
+    end
     table.remove(enemies, j)
 end
 
@@ -350,8 +550,11 @@ local function shoot_towards(tx, ty)
     local a = math.atan2(ty - player.y, tx - player.x)
     sfx.shoot:play()
     bullets[#bullets + 1] = {
-        x = player.x, y = player.y,
-        vx = math.cos(a) * 220, vy = math.sin(a) * 220, life = 1.2,
+        x = player.x,
+        y = player.y,
+        vx = math.cos(a) * 220,
+        vy = math.sin(a) * 220,
+        life = 1.2,
     }
     player.fireCd = player.fireRate
 end
@@ -359,7 +562,9 @@ end
 local function open_choice()
     local pool = {}
     for _, u in ipairs(UPGRADES) do
-        if u.id ~= "nova" or player.nova then pool[#pool + 1] = u end
+        if u.id ~= "nova" or player.nova then
+            pool[#pool + 1] = u
+        end
     end
     for i = #pool, 2, -1 do
         local j = love.math.random(i)
@@ -374,7 +579,9 @@ local function pick_upgrade(i)
     recalc_stats()
     pending = pending - 1
     levelup = nil
-    if pending > 0 then open_choice() end
+    if pending > 0 then
+        open_choice()
+    end
 end
 
 local function gain_xp(n)
@@ -386,24 +593,32 @@ local function gain_xp(n)
         pending = pending + 1
     end
     recalc_stats()
-    if pending > 0 and not levelup then open_choice() end
+    if pending > 0 and not levelup then
+        open_choice()
+    end
 end
 
 local function move_dir()
-    if testInput then return testInput[1], testInput[2] end
-    local dx = (love.keyboard.isDown("d", "right") and 1 or 0)
-             - (love.keyboard.isDown("a", "q", "left") and 1 or 0)
-    local dy = (love.keyboard.isDown("s", "down") and 1 or 0)
-             - (love.keyboard.isDown("w", "z", "up") and 1 or 0)
+    if testInput then
+        return testInput[1], testInput[2]
+    end
+    local dx = (love.keyboard.isDown("d", "right") and 1 or 0) - (love.keyboard.isDown("a", "q", "left") and 1 or 0)
+    local dy = (love.keyboard.isDown("s", "down") and 1 or 0) - (love.keyboard.isDown("w", "z", "up") and 1 or 0)
     return dx, dy
 end
 
 local function do_dash()
-    if dead or levelup or victory or player.dashCd > 0 then return end
+    if dead or levelup or victory or player.dashCd > 0 then
+        return
+    end
     local dx, dy = move_dir()
-    if dx == 0 and dy == 0 then dx, dy = player.fx, player.fy end
+    if dx == 0 and dy == 0 then
+        dx, dy = player.fx, player.fy
+    end
     local len = math.sqrt(dx * dx + dy * dy)
-    if len == 0 then dx, dy, len = 1, 0, 1 end
+    if len == 0 then
+        dx, dy, len = 1, 0, 1
+    end
     player.dashVx, player.dashVy = dx / len * 330, dy / len * 330
     sfx.dash:play()
     player.dashT = 0.15
@@ -416,15 +631,21 @@ local function do_dash()
 end
 
 local function do_nova()
-    if dead or levelup or victory or not player.nova or player.novaCd > 0 then return end
+    if dead or levelup or victory or not player.nova or player.novaCd > 0 then
+        return
+    end
     player.novaCd = player.novaCdMax
     sfx.nova:play()
     player.novaFlash = 0.3
     for j = #enemies, 1, -1 do
         if dist2(enemies[j], player) < 45 * 45 then
             enemies[j].hp = enemies[j].hp - 6
-            if player.novaBurn then enemies[j].burn = 3 end
-            if enemies[j].hp <= 0 then kill_enemy(j) end
+            if player.novaBurn then
+                enemies[j].burn = 3
+            end
+            if enemies[j].hp <= 0 then
+                kill_enemy(j)
+            end
         end
     end
 end
@@ -432,12 +653,16 @@ end
 -- boss2 (Bell-Keeper) : « sonnerie » = anneaux répétés ; phase 2 (pv<50%) accélère et double
 local function boss2_ai(e, dt)
     e.phase = e.hp < e.maxhp * 0.5 and 2 or 1
-    if e.phase == 2 and e.speed < 30 then e.speed = 36 end
+    if e.phase == 2 and e.speed < 30 then
+        e.speed = 36
+    end
     e.t = e.t - dt
     if e.mode == "chase" then
         local a = math.atan2(player.y - e.y, player.x - e.x)
         e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
-        if e.t <= 0 then e.mode, e.t = "telegraph", 0.5 end
+        if e.t <= 0 then
+            e.mode, e.t = "telegraph", 0.5
+        end
     elseif e.mode == "telegraph" then
         if e.t <= 0 then
             e.mode, e.t = "peal", e.phase == 2 and 0.22 or 0.3
@@ -451,7 +676,8 @@ local function boss2_ai(e, dt)
                 local off = (e.pulse % 2) * (math.pi / n)
                 for i = 0, n - 1 do
                     local a = i / n * 2 * math.pi + off
-                    ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 70, vy = math.sin(a) * 70, life = 3 }
+                    ebullets[#ebullets + 1] =
+                        { x = e.x, y = e.y, vx = math.cos(a) * 70, vy = math.sin(a) * 70, life = 3 }
                 end
                 e.t = e.phase == 2 and 0.22 or 0.3
             else
@@ -459,21 +685,29 @@ local function boss2_ai(e, dt)
             end
         end
     elseif e.mode == "recover" then
-        if e.t <= 0 then e.mode, e.t = "chase", 2.0 end
+        if e.t <= 0 then
+            e.mode, e.t = "chase", 2.0
+        end
     end
 end
 
 -- boss3 (Acolyte) : « litanie » = spirale tournante ; phase 2 (pv<50%) : double spirale + plus rapide
 local function boss3_ai(e, dt)
     e.phase = e.hp < e.maxhp * 0.5 and 2 or 1
-    if e.phase == 2 and e.speed < 30 then e.speed = 34 end
+    if e.phase == 2 and e.speed < 30 then
+        e.speed = 34
+    end
     e.t = e.t - dt
     if e.mode == "chase" then
         local a = math.atan2(player.y - e.y, player.x - e.x)
         e.x, e.y = e.x + math.cos(a) * e.speed * dt, e.y + math.sin(a) * e.speed * dt
-        if e.t <= 0 then e.mode, e.t = "telegraph", 0.5 end
+        if e.t <= 0 then
+            e.mode, e.t = "telegraph", 0.5
+        end
     elseif e.mode == "telegraph" then
-        if e.t <= 0 then e.mode, e.t = "litany", 1.5 end
+        if e.t <= 0 then
+            e.mode, e.t = "litany", 1.5
+        end
     elseif e.mode == "litany" then
         e.emitT = (e.emitT or 0) - dt
         if e.emitT <= 0 then
@@ -485,16 +719,26 @@ local function boss3_ai(e, dt)
                 ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 80, vy = math.sin(a) * 80, life = 3 }
             end
         end
-        if e.t <= 0 then e.mode, e.t = "recover", 0.9 end
+        if e.t <= 0 then
+            e.mode, e.t = "recover", 0.9
+        end
     elseif e.mode == "recover" then
-        if e.t <= 0 then e.mode, e.t = "chase", 2.0 end
+        if e.t <= 0 then
+            e.mode, e.t = "chase", 2.0
+        end
     end
 end
 
 -- boss state machine: chase -> telegraph (flash) -> ring or charge -> recover
 local function boss_ai(e, r, dt)
-    if e.boss2 then boss2_ai(e, dt) return end
-    if e.boss3 then boss3_ai(e, dt) return end
+    if e.boss2 then
+        boss2_ai(e, dt)
+        return
+    end
+    if e.boss3 then
+        boss3_ai(e, dt)
+        return
+    end
     e.phase = e.hp < e.maxhp * 0.33 and 3 or (e.hp < e.maxhp * 0.66 and 2 or 1)
     e.t = e.t - dt
     if e.mode == "chase" then
@@ -514,7 +758,8 @@ local function boss_ai(e, r, dt)
                 local n = 6 + e.phase * 2
                 for i = 0, n - 1 do
                     local a = i / n * 2 * math.pi
-                    ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 90, vy = math.sin(a) * 90, life = 3 }
+                    ebullets[#ebullets + 1] =
+                        { x = e.x, y = e.y, vx = math.cos(a) * 90, vy = math.sin(a) * 90, life = 3 }
                 end
                 e.mode = "recover"
                 e.t = 0.8
@@ -548,7 +793,9 @@ local function move_player(dt, r)
         player.y = math.max(player.r, math.min(r.h - player.r, player.y + player.dashVy * dt))
         if player.dashIgnite then
             for _, e in ipairs(enemies) do
-                if dist2(e, player) < (e.r + player.r + 2) ^ 2 then e.burn = 3 end
+                if dist2(e, player) < (e.r + player.r + 2) ^ 2 then
+                    e.burn = 3
+                end
             end
         end
     else
@@ -563,15 +810,16 @@ local function move_player(dt, r)
 
     local mdx, mdy = move_dir()
     local astate = (player.dashT > 0) and "dash" or ((mdx ~= 0 or mdy ~= 0) and "walk" or "idle")
-    if astate ~= player.animS then player.animS, player.animT = astate, 0 end
+    if astate ~= player.animS then
+        player.animS, player.animT = astate, 0
+    end
     player.animT = player.animT + dt
     if mdx ~= 0 or mdy ~= 0 then
         player.dir = ((math.floor(math.atan2(mdy, mdx) / (math.pi / 4) + 0.5) % 8) + 8) % 8
     end
     local af = astate == "idle" and 0 or math.floor(player.animT / (astate == "dash" and 0.05 or 0.07)) % 8
     player.animImg = astate == "idle" and sprites.player_idle or sprites.player_walk
-    player.animQ = astate == "idle" and sprites.playerQ[player.dir + 1]
-        or sprites.playerWalkQ[player.dir * 8 + af + 1]
+    player.animQ = astate == "idle" and sprites.playerQ[player.dir + 1] or sprites.playerWalkQ[player.dir * 8 + af + 1]
 end
 
 -- bullets joueur contre ennemis, puis bullets de boss/spitters contre le joueur
@@ -586,15 +834,23 @@ local function step_bullets(dt, r)
                 local e = enemies[j]
                 if dist2(b, e) < (e.r + 2) * (e.r + 2) then
                     e.hp = e.hp - player.dmg
-                    if player.tags.fire then e.burn = 3 end
+                    if player.tags.fire then
+                        e.burn = 3
+                    end
                     puff(e.x, e.y, 4, P_BLOOD, 60, 0.35)
-                    if e.hp <= 0 then kill_enemy(j) else sfx.hit:play() end
+                    if e.hp <= 0 then
+                        kill_enemy(j)
+                    else
+                        sfx.hit:play()
+                    end
                     gone = true
                     break
                 end
             end
         end
-        if gone then table.remove(bullets, i) end
+        if gone then
+            table.remove(bullets, i)
+        end
     end
 
     for i = #ebullets, 1, -1 do
@@ -607,10 +863,14 @@ local function step_bullets(dt, r)
             do_shake(6, 0.2)
             sfx.hurt:play()
             player.invuln = 0.6
-            if player.hp <= 0 then dead = true end
+            if player.hp <= 0 then
+                dead = true
+            end
             gone = true
         end
-        if gone then table.remove(ebullets, i) end
+        if gone then
+            table.remove(ebullets, i)
+        end
     end
 end
 
@@ -626,20 +886,28 @@ local function step_enemies(dt, r)
             local en = "enemy_" .. (e.typ or "base")
             e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
             if e.mode == "chase" then
-                e.animImg, e.animQ = sprites[en .. "_walk"], sprites[en .. "WalkQ"][e.dir * 8 + math.floor(e.animT / 0.09) % 8 + 1]
+                e.animImg, e.animQ =
+                    sprites[en .. "_walk"], sprites[en .. "WalkQ"][e.dir * 8 + math.floor(e.animT / 0.09) % 8 + 1]
             elseif e.mode == "telegraph" or e.mode == "charge" then
                 e.animImg, e.animQ = sprites[en .. "_walk"], sprites[en .. "WalkQ"][e.dir * 8 + 1]
             else
                 e.animImg, e.animQ = sprites[en .. "_idle"], sprites[en .. "IdleQ"][e.dir + 1]
             end
-        elseif e.mode == "charge" or e.mode == "telegraph" then e.animF = 4
-        elseif e.mode == "chase" then e.animF = 2 + math.floor(e.animT / 0.15) % 2
-        else e.animF = math.floor(e.animT * 2) % 2 end
+        elseif e.mode == "charge" or e.mode == "telegraph" then
+            e.animF = 4
+        elseif e.mode == "chase" then
+            e.animF = 2 + math.floor(e.animT / 0.15) % 2
+        else
+            e.animF = math.floor(e.animT * 2) % 2
+        end
         local gone = false
         if e.burn and e.burn > 0 then
             e.burn = e.burn - dt
             e.hp = e.hp - 3 * player.burnMult * dt
-            if e.hp <= 0 then kill_enemy(i) gone = true end
+            if e.hp <= 0 then
+                kill_enemy(i)
+                gone = true
+            end
         end
         if not gone then
             if e.boss then
@@ -654,7 +922,8 @@ local function step_enemies(dt, r)
                     e.shootCd = (e.shootCd or 1.2) - dt
                     if e.shootCd <= 0 and d < 120 then
                         e.shootCd = 1.6
-                        ebullets[#ebullets + 1] = { x = e.x, y = e.y, vx = math.cos(a) * 100, vy = math.sin(a) * 100, life = 2, dmg = e.dmg }
+                        ebullets[#ebullets + 1] =
+                            { x = e.x, y = e.y, vx = math.cos(a) * 100, vy = math.sin(a) * 100, life = 2, dmg = e.dmg }
                     end
                 elseif e.typ == "charger" then
                     e.t = (e.t or 0) - dt
@@ -671,7 +940,9 @@ local function step_enemies(dt, r)
                     else
                         e.x = e.x + math.cos(a) * e.speed * dt
                         e.y = e.y + math.sin(a) * e.speed * dt
-                        if e.t <= 0 then e.mode, e.t = "telegraph", 0.4 end
+                        if e.t <= 0 then
+                            e.mode, e.t = "telegraph", 0.4
+                        end
                     end
                 else
                     e.x = e.x + math.cos(a) * e.speed * dt
@@ -685,9 +956,13 @@ local function step_enemies(dt, r)
                 player.invuln = 0.6
                 if player.thorns then
                     e.hp = e.hp - player.dmg
-                    if e.hp <= 0 then kill_enemy(i) gone = true end
+                    if e.hp <= 0 then
+                        kill_enemy(i)
+                    end
                 end
-                if player.hp <= 0 then dead = true end
+                if player.hp <= 0 then
+                    dead = true
+                end
             end
         end
     end
@@ -729,12 +1004,20 @@ end
 local function step(dt)
     if freezeT > 0 then
         freezeT = freezeT - dt
-        if freezeT < STEP then freezeT = 0 end
+        if freezeT < STEP then
+            freezeT = 0
+        end
         return
     end
-    if dead or levelup or victory or invOpen or pauseOpen or mode ~= "play" then return end
-    if shakeT > 0 then shakeT = math.max(0, shakeT - dt) end
-    if loreT < loreDur then loreT = loreT + dt end
+    if dead or levelup or victory or invOpen or pauseOpen or mode ~= "play" then
+        return
+    end
+    if shakeT > 0 then
+        shakeT = math.max(0, shakeT - dt)
+    end
+    if loreT < loreDur then
+        loreT = loreT + dt
+    end
     local r = cur
     time = time + dt
     player.fireCd = player.fireCd - dt
@@ -749,8 +1032,10 @@ local function step(dt)
     if r.cleared then
         local dx, dy = move_dir()
         for dname in pairs(r.doors) do
-            local push = (dname == "w" and dx < 0) or (dname == "e" and dx > 0)
-                       or (dname == "n" and dy < 0) or (dname == "s" and dy > 0)
+            local push = (dname == "w" and dx < 0)
+                or (dname == "e" and dx > 0)
+                or (dname == "n" and dy < 0)
+                or (dname == "s" and dy > 0)
             local px, py = gen.GAPOUT[dname](r)
             if push and (player.x - px) ^ 2 + (player.y - py) ^ 2 < 110 then
                 go_room(dname)
@@ -764,9 +1049,13 @@ local function step(dt)
         local target, best = nil, 100 * 100
         for _, e in ipairs(enemies) do
             local d = dist2(e, player)
-            if d < best then best, target = d, e end
+            if d < best then
+                best, target = d, e
+            end
         end
-        if target then shoot_towards(target.x, target.y) end
+        if target then
+            shoot_towards(target.x, target.y)
+        end
     end
 
     step_bullets(dt, r)
@@ -775,7 +1064,9 @@ local function step(dt)
     -- room cleared -> doors open, boss room opens the exit
     if #enemies == 0 and not r.cleared then
         r.cleared = true
-        if r.type == "boss" then r.exit = { x = r.w / 2, y = r.h / 2 } end
+        if r.type == "boss" then
+            r.exit = { x = r.w / 2, y = r.h / 2 }
+        end
     end
 
     -- treasure chest gives an item
@@ -787,7 +1078,9 @@ local function step(dt)
         else
             local pool = {}
             for _, u in ipairs(UPGRADES) do
-                if u.id ~= "nova" or player.nova then pool[#pool + 1] = u end
+                if u.id ~= "nova" or player.nova then
+                    pool[#pool + 1] = u
+                end
             end
             local u = pool[love.math.random(#pool)]
             player.upgrades[#player.upgrades + 1] = u.id
@@ -799,8 +1092,12 @@ local function step(dt)
 
     -- floor exit
     if r.exit and dist2(player, r.exit) < 64 then
-        if floor >= MAXFLOOR then victory = true
-        else floor = floor + 1 new_floor() end
+        if floor >= MAXFLOOR then
+            victory = true
+        else
+            floor = floor + 1
+            new_floor()
+        end
     end
 
     if (dead or victory) and not endHandled then
@@ -813,16 +1110,41 @@ end
 
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
 local function selftest()
-    local function thaw() for _ = 1, 8 do step(STEP) end end -- consomme un hit-stop eventuel
-    assert(sprites.player_idle:getWidth() == 384 and sprites.player_idle:getHeight() == 48
-        and sprites.player_walk:getWidth() == 3072, "player sheets 8 dirs idle + marche 8 frames")
-    assert(sprites.enemy_base_idle:getWidth() == 384 and sprites.enemy_base_walk:getWidth() == 3072
-        and sprites.enemy_runner_idle:getWidth() == 384 and sprites.enemy_runner_walk:getWidth() == 3072
-        and sprites.boss:getWidth() == 320
-        and sprites.boss2:getWidth() == 320 and sprites.boss3:getWidth() == 320, "sheets ennemis 8 dirs + boss 5 frames")
-    assert(sprites.wall2:getWidth() == 16 and sprites.wall3:getWidth() == 16
-        and sprites.floor_a2:getWidth() == 16 and sprites.floor_a3:getWidth() == 16, "tuiles biomes 16x16")
-    assert(sprites.orb_xp:getWidth() == 12 and sprites.orb_heal:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
+    local function thaw()
+        for _ = 1, 8 do
+            step(STEP)
+        end
+    end -- consomme un hit-stop eventuel
+    assert(
+        sprites.player_idle:getWidth() == 384
+            and sprites.player_idle:getHeight() == 48
+            and sprites.player_walk:getWidth() == 3072,
+        "player sheets 8 dirs idle + marche 8 frames"
+    )
+    assert(
+        sprites.enemy_base_idle:getWidth() == 384
+            and sprites.enemy_base_walk:getWidth() == 3072
+            and sprites.enemy_runner_idle:getWidth() == 384
+            and sprites.enemy_runner_walk:getWidth() == 3072
+            and sprites.boss:getWidth() == 320
+            and sprites.boss2:getWidth() == 320
+            and sprites.boss3:getWidth() == 320,
+        "sheets ennemis 8 dirs + boss 5 frames"
+    )
+    assert(
+        sprites.wall2:getWidth() == 16
+            and sprites.wall3:getWidth() == 16
+            and sprites.floor_a2:getWidth() == 16
+            and sprites.floor_a3:getWidth() == 16,
+        "tuiles biomes 16x16"
+    )
+    assert(
+        sprites.orb_xp:getWidth() == 12
+            and sprites.orb_heal:getWidth() == 12
+            and sprites.chest:getWidth() == 24
+            and sprites.exit:getWidth() == 20,
+        "sprites G2c chargés"
+    )
     -- floor gen: reproducible with the same seed, connected, right special rooms
     local f = gen.genFloor(1, 42)
     local f2 = gen.genFloor(1, 42)
@@ -832,14 +1154,22 @@ local function selftest()
     end
     assert(gen.reachable(f) == #f, "floor not connected")
     local types = {}
-    for _, r in ipairs(f) do types[r.type] = (types[r.type] or 0) + 1 end
+    for _, r in ipairs(f) do
+        types[r.type] = (types[r.type] or 0) + 1
+    end
     assert(types.start == 1 and types.boss == 1 and types.treasure == 1, "missing special rooms")
 
     -- auto-attack kills an enemy in range and drops an orb
     enemies[1] = { x = player.x + 40, y = player.y, r = 5, hp = 2, speed = 0, dmg = 8 }
-    for _ = 1, 60 do step(STEP) end
+    for _ = 1, 60 do
+        step(STEP)
+    end
     local xpOrbs = 0
-    for _, o in ipairs(orbs) do if not o.heal then xpOrbs = xpOrbs + 1 end end
+    for _, o in ipairs(orbs) do
+        if not o.heal then
+            xpOrbs = xpOrbs + 1
+        end
+    end
     assert(#enemies == 0 and xpOrbs == 1, "auto-attack did not kill")
     -- the orb levels up and opens the choice of 3
     player.xp = player.xpNext - 1
@@ -854,18 +1184,24 @@ local function selftest()
     assert(player.invuln > 0 and player.dashT > 0, "dash did not trigger")
     assert(#particles > 0, "dash spawns particles")
     local x0, y0 = player.x, player.y
-    for _ = 1, 6 do step(STEP) end
+    for _ = 1, 6 do
+        step(STEP)
+    end
     assert(player.x ~= x0 or player.y ~= y0, "dash did not move the player")
     -- hit-stop gèle le pas fixe
     local fx0, fy0 = player.x, player.y
     freezeT = 0.1
-    for _ = 1, 6 do step(STEP) end
+    for _ = 1, 6 do
+        step(STEP)
+    end
     assert(player.x == fx0 and player.y == fy0, "hit-stop did not freeze")
     assert(freezeT <= 0, "freeze not consumed")
     -- level 3 unlocks nova, which kills a nearby enemy
     while player.level < 3 do
         gain_xp(player.xpNext - player.xp)
-        while levelup do pick_upgrade(1) end
+        while levelup do
+            pick_upgrade(1)
+        end
     end
     assert(player.nova, "level 3 did not unlock nova")
     enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 3, speed = 0, dmg = 8 }
@@ -907,7 +1243,9 @@ local function selftest()
     step(STEP)
     assert(time > t0, "game did not resume after closing the panel")
     -- orbe de soin : le ramassage rend 5 PV
-    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
     orbs = {}
     player.hp = player.maxhp - 10
     orbs[1] = { x = player.x, y = player.y, heal = true }
@@ -915,13 +1253,27 @@ local function selftest()
     assert(player.hp == math.min(player.maxhp, player.maxhp - 5), "heal orb did not heal")
     -- treasure chest gives an item
     local tre = nil
-    for _, r in ipairs(rooms) do if r.type == "treasure" then tre = r end end
+    for _, r in ipairs(rooms) do
+        if r.type == "treasure" then
+            tre = r
+        end
+    end
     enter_room(tre)
     player.x, player.y = tre.w / 2, tre.h / 2
-    local before = { dmg = player.dmg, maxhp = player.maxhp, speed = player.speed,
-                     dashCdMax = player.dashCdMax, novaCdMax = player.novaCdMax, fireRate = player.fireRate }
+    local before = {
+        dmg = player.dmg,
+        maxhp = player.maxhp,
+        speed = player.speed,
+        dashCdMax = player.dashCdMax,
+        novaCdMax = player.novaCdMax,
+        fireRate = player.fireRate,
+    }
     local function changed()
-        for k, v in pairs(before) do if player[k] ~= v then return true end end
+        for k, v in pairs(before) do
+            if player[k] ~= v then
+                return true
+            end
+        end
         return false
     end
     local nItems = #player.itemList
@@ -930,44 +1282,94 @@ local function selftest()
     assert(#player.itemList == nItems + 1 or changed(), "chest gave nothing")
     -- boss room: killing everything opens the exit, which advances the floor
     local boss = nil
-    for _, r in ipairs(rooms) do if r.type == "boss" then boss = r end end
+    for _, r in ipairs(rooms) do
+        if r.type == "boss" then
+            boss = r
+        end
+    end
     enter_room(boss)
     player.x, player.y = boss.w / 2, boss.h / 2
     assert(#enemies == 3, "boss room did not spawn")
-    for _ = 1, 3 do kill_enemy(#enemies) end
+    for _ = 1, 3 do
+        kill_enemy(#enemies)
+    end
     thaw()
     assert(boss.cleared and boss.exit, "boss room did not open the exit")
     player.x, player.y = boss.exit.x, boss.exit.y
     step(STEP)
     assert(floor == 2, "exit did not advance the floor")
-    while levelup do pick_upgrade(1) end  -- boss orbs may have levelled us up
+    while levelup do
+        pick_upgrade(1)
+    end -- boss orbs may have levelled us up
     -- boss2 (Bell-Keeper, étage 2) : la « sonnerie » crache bien des anneaux de projectiles
     player.invuln = 999
-    enemies[1] = { x = player.x + 80, y = player.y, r = 10, hp = 200, speed = 0, dmg = 0,
-                   boss = true, boss2 = true, maxhp = 200, mode = "chase", t = 0,
-                   next = "peal", tx = 0, ty = 0, vx = 0, vy = 0 }
+    enemies[1] = {
+        x = player.x + 80,
+        y = player.y,
+        r = 10,
+        hp = 200,
+        speed = 0,
+        dmg = 0,
+        boss = true,
+        boss2 = true,
+        maxhp = 200,
+        mode = "chase",
+        t = 0,
+        next = "peal",
+        tx = 0,
+        ty = 0,
+        vx = 0,
+        vy = 0,
+    }
     local seenPeal = false
     for _ = 1, 90 do
         step(STEP)
-        if enemies[1] and enemies[1].mode == "peal" and #ebullets > 0 then seenPeal = true end
+        if enemies[1] and enemies[1].mode == "peal" and #ebullets > 0 then
+            seenPeal = true
+        end
     end
     assert(seenPeal, "boss2 peal did not fire")
-    for i = #enemies, 1, -1 do enemies[i] = nil end
-    for i = #ebullets, 1, -1 do ebullets[i] = nil end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
+    for i = #ebullets, 1, -1 do
+        ebullets[i] = nil
+    end
     player.invuln = 0
     -- boss3 (Acolyte) : la « litanie » (spirale tournante) crache aussi des projectiles
     player.invuln = 999
-    enemies[1] = { x = player.x + 80, y = player.y, r = 10, hp = 200, speed = 0, dmg = 0,
-                   boss = true, boss3 = true, maxhp = 200, mode = "chase", t = 0,
-                   next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
+    enemies[1] = {
+        x = player.x + 80,
+        y = player.y,
+        r = 10,
+        hp = 200,
+        speed = 0,
+        dmg = 0,
+        boss = true,
+        boss3 = true,
+        maxhp = 200,
+        mode = "chase",
+        t = 0,
+        next = "ring",
+        tx = 0,
+        ty = 0,
+        vx = 0,
+        vy = 0,
+    }
     local seenLit = false
     for _ = 1, 150 do
         step(STEP)
-        if enemies[1] and enemies[1].mode == "litany" and #ebullets > 0 then seenLit = true end
+        if enemies[1] and enemies[1].mode == "litany" and #ebullets > 0 then
+            seenLit = true
+        end
     end
     assert(seenLit, "boss3 litany did not fire")
-    for i = #enemies, 1, -1 do enemies[i] = nil end
-    for i = #ebullets, 1, -1 do ebullets[i] = nil end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
+    for i = #ebullets, 1, -1 do
+        ebullets[i] = nil
+    end
     player.invuln = 0
     -- facing 8 directions : le mouvement choisit la rotation
     testInput = { 1, 0 }
@@ -985,33 +1387,61 @@ local function selftest()
     local kids = 0
     for _ = 1, 40 do
         step(STEP)
-        for _, e in ipairs(enemies) do if e.typ == "base" then kids = kids + 1 end end
-        if kids >= 2 then break end
+        for _, e in ipairs(enemies) do
+            if e.typ == "base" then
+                kids = kids + 1
+            end
+        end
+        if kids >= 2 then
+            break
+        end
     end
     assert(kids >= 2, "enfants splitter spawnés")
-    for i = #orbs, 1, -1 do orbs[i] = nil end
+    for i = #orbs, 1, -1 do
+        orbs[i] = nil
+    end
     levelup = nil
     freezeT = 0
     -- walking into an open door changes room (push toward the door, like a player)
     local old = cur
-    local dname = nil
-    for dn in pairs(old.doors) do dname = dn break end
+    local dname = next(old.doors)
     local push = ({ w = { -1, 0 }, e = { 1, 0 }, n = { 0, -1 }, s = { 0, 1 } })[dname]
     player.x, player.y = gen.GAP[dname](old)
-    player.dashT = 0  -- leftover dash would carry us past the gap before the check
+    player.dashT = 0 -- leftover dash would carry us past the gap before the check
     testInput = push
     step(STEP)
     testInput = nil
     assert(cur ~= old, "door did not transition")
     -- boss patterns: telegraph then ring, charge, and its bullets hurt the player
     player.x, player.y = cur.w / 2, cur.h / 2
-    for i = #enemies, 1, -1 do enemies[i] = nil end
-    enemies[1] = { x = player.x + 40, y = player.y, r = 10, hp = 300, maxhp = 300, speed = 0, dmg = 15,
-                   boss = true, mode = "chase", t = 0, next = "ring", tx = 0, ty = 0, vx = 0, vy = 0 }
-    player.hp = 999  -- survivre aux tests du boss quel que soit le seed
-    for _ = 1, 40 do step(STEP) end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
+    enemies[1] = {
+        x = player.x + 40,
+        y = player.y,
+        r = 10,
+        hp = 300,
+        maxhp = 300,
+        speed = 0,
+        dmg = 15,
+        boss = true,
+        mode = "chase",
+        t = 0,
+        next = "ring",
+        tx = 0,
+        ty = 0,
+        vx = 0,
+        vy = 0,
+    }
+    player.hp = 999 -- survivre aux tests du boss quel que soit le seed
+    for _ = 1, 40 do
+        step(STEP)
+    end
     assert(#ebullets > 0, "boss ring did not fire")
-    for i = #ebullets, 1, -1 do table.remove(ebullets, i) end
+    for i = #ebullets, 1, -1 do
+        table.remove(ebullets, i)
+    end
     player.invuln = 0
     local hpB = player.hp
     ebullets[1] = { x = player.x, y = player.y, vx = 0, vy = 0, life = 1 }
@@ -1021,14 +1451,18 @@ local function selftest()
     enemies[1].mode, enemies[1].t, enemies[1].next = "chase", 0, "charge"
     for _ = 1, 60 do
         step(STEP)
-        if enemies[1] and enemies[1].mode == "charge" then seenCharge = true end
+        if enemies[1] and enemies[1].mode == "charge" then
+            seenCharge = true
+        end
     end
     assert(seenCharge, "boss charge did not happen")
     -- thorns reflects contact damage; ember_storm makes nova burn
     player.x, player.y = cur.w / 2, cur.h / 2
     player.hp = player.maxhp
     player.invuln = 0
-    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
     enemies[1] = { x = player.x + 3, y = player.y, r = 5, hp = 100, speed = 0, dmg = 8 }
     local hpP, hpE = player.hp, enemies[1].hp
     step(STEP)
@@ -1039,24 +1473,36 @@ local function selftest()
     assert((enemies[1].burn or 0) > 0, "ember_storm: nova did not burn")
     -- nouveaux types : spitter tire, charger télégraphe/charge, splitter se scinde
     player.hp = 999
-    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
     enemies[1] = mk_enemy(player.x + 100, player.y, "spitter")
     enemies[1].hp = 999
     local shot = false
     for _ = 1, 150 do
         step(STEP)
-        if #ebullets > 0 then shot = true end
+        if #ebullets > 0 then
+            shot = true
+        end
     end
     assert(shot, "spitter did not shoot")
-    for i = #enemies, 1, -1 do enemies[i] = nil end
-    for i = #ebullets, 1, -1 do table.remove(ebullets, i) end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
+    for i = #ebullets, 1, -1 do
+        table.remove(ebullets, i)
+    end
     enemies[1] = mk_enemy(player.x + 40, player.y, "charger")
     enemies[1].hp = 999
     local seenTele, seenCh = false, false
     for _ = 1, 120 do
         step(STEP)
-        if enemies[1] and enemies[1].mode == "telegraph" then seenTele = true end
-        if enemies[1] and enemies[1].mode == "charge" then seenCh = true end
+        if enemies[1] and enemies[1].mode == "telegraph" then
+            seenTele = true
+        end
+        if enemies[1] and enemies[1].mode == "charge" then
+            seenCh = true
+        end
     end
     assert(seenTele and seenCh, "charger telegraph/charge did not happen")
     -- un ennemi ordinaire est en mode chase : cycle de marche, pas la pose idle
@@ -1064,14 +1510,18 @@ local function selftest()
     enemies[1].hp = 999
     step(STEP)
     assert(enemies[1].mode == "chase" and enemies[1].animImg == sprites.enemy_base_walk, "base enemy not walking")
-    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
     enemies[1] = mk_enemy(player.x + 20, player.y, "splitter")
     kill_enemy(1)
     assert(#enemies == 2, "splitter did not split")
     -- contact damage kills the player (isolated from doors and exit)
     player.x, player.y = cur.w / 2, cur.h / 2
     cur.cleared, cur.exit = false, nil
-    for i = #enemies, 1, -1 do enemies[i] = nil end
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil
+    end
     enemies[1] = { x = player.x, y = player.y, r = 5, hp = 100, speed = 0, dmg = 8 }
     player.hp = 1
     player.invuln = 0
@@ -1086,9 +1536,13 @@ local function selftest()
     local got, gotVit = 0, -1
     for line in love.filesystem.lines("metatest.json") do
         local v = line:match("^souls=(%d+)$")
-        if v then got = tonumber(v) end
+        if v then
+            got = tonumber(v)
+        end
         local u = { line:match("^upg=(%d+),(%d+),(%d+)$") }
-        if #u == 3 then gotVit = tonumber(u[1]) end
+        if #u == 3 then
+            gotVit = tonumber(u[1])
+        end
     end
     love.filesystem.remove("metatest.json")
     assert(got == meta.souls, "meta roundtrip failed")
@@ -1124,9 +1578,15 @@ local function selftest()
     assert(mode == "play" and not dead and player.hp == player.maxhp, "title start did not launch a run")
     -- narratif : chaque objet a son lore ; la salle au trésor déclenche son inscription ;
     -- la ligne de fin de run (épitaphe ou révélation) est posée au dernier souffle
-    for _, it in ipairs(ITEMS) do assert(it.lore and #it.lore > 20, "item without lore: " .. it.id) end
+    for _, it in ipairs(ITEMS) do
+        assert(it.lore and #it.lore > 20, "item without lore: " .. it.id)
+    end
     local treasureRoom
-    for _, r in ipairs(rooms) do if r.type == "treasure" then treasureRoom = r end end
+    for _, r in ipairs(rooms) do
+        if r.type == "treasure" then
+            treasureRoom = r
+        end
+    end
     enter_room(treasureRoom)
     assert(loreText == LORE.F02, "treasure inscription not triggered")
     assert(endLine and #endLine > 0, "end line not set")
@@ -1134,7 +1594,11 @@ local function selftest()
     -- audio : boucles de musique présentes ; la cible bascule à 1 en salle boss, 0 après reset
     assert(music.explore:isLooping() and music.boss:isLooping(), "music loops missing")
     local bossRoom
-    for _, r in ipairs(rooms) do if r.type == "boss" then bossRoom = r end end
+    for _, r in ipairs(rooms) do
+        if r.type == "boss" then
+            bossRoom = r
+        end
+    end
     enter_room(bossRoom)
     assert(musicTarget == 1, "music target not set in boss room")
     reset()
@@ -1150,7 +1614,7 @@ local function selftest()
     reset()
 end
 
-function love.load(args)  -- args: command-line arguments after the game folder
+function love.load(args) -- args: command-line arguments after the game folder
     for i, a in ipairs(args or {}) do
         if a == "--frames" then
             local n = tonumber(args[i + 1])
@@ -1173,26 +1637,64 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player_idle", "player_walk", "enemy_base_idle", "enemy_base_walk", "enemy_runner_idle", "enemy_runner_walk", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
-    "floor_a2", "floor_b2", "floor_c2", "wall2", "floor_a3", "floor_b3", "floor_c3", "wall3", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
+    for _, n in ipairs({
+        "player_idle",
+        "player_walk",
+        "enemy_base_idle",
+        "enemy_base_walk",
+        "enemy_runner_idle",
+        "enemy_runner_walk",
+        "enemy_tank",
+        "enemy_spitter",
+        "enemy_charger",
+        "enemy_splitter",
+        "boss",
+        "boss2",
+        "boss3",
+        "floor_a",
+        "floor_b",
+        "floor_c",
+        "wall",
+        "floor_a2",
+        "floor_b2",
+        "floor_c2",
+        "wall2",
+        "floor_a3",
+        "floor_b3",
+        "floor_c3",
+        "wall3",
+        "orb_xp",
+        "orb_heal",
+        "drop_fire",
+        "drop_spectral",
+        "drop_armor",
+        "bullet_p",
+        "bullet_e",
+        "chest",
+        "exit",
+    }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
     sprites.playerQ = {}
     for i = 0, 7 do
-        sprites.playerQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_idle:getWidth(), sprites.player_idle:getHeight())
+        sprites.playerQ[i + 1] =
+            love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_idle:getWidth(), sprites.player_idle:getHeight())
     end
     sprites.playerWalkQ = {}
     for i = 0, 63 do
-        sprites.playerWalkQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
+        sprites.playerWalkQ[i + 1] =
+            love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
     end
-    for _, n in ipairs({ "enemy_base", "enemy_runner" }) do  -- étendre la liste à chaque export 8 directions
+    for _, n in ipairs({ "enemy_base", "enemy_runner" }) do -- étendre la liste à chaque export 8 directions
         sprites[n .. "IdleQ"] = {}
         for i = 0, 7 do
-            sprites[n .. "IdleQ"][i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_idle"]:getWidth(), 48)
+            sprites[n .. "IdleQ"][i + 1] =
+                love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_idle"]:getWidth(), 48)
         end
         sprites[n .. "WalkQ"] = {}
         for i = 0, 63 do
-            sprites[n .. "WalkQ"][i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_walk"]:getWidth(), 48)
+            sprites[n .. "WalkQ"][i + 1] =
+                love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_walk"]:getWidth(), 48)
         end
     end
     sprites.q = {}
@@ -1205,35 +1707,57 @@ function love.load(args)  -- args: command-line arguments after the game folder
         end
     end
     itemTag = {}
-    for _, it in ipairs(di.items) do itemTag[it.id] = it.tags[1] end
+    for _, it in ipairs(di.items) do
+        itemTag[it.id] = it.tags[1]
+    end
     particles = {}
     -- SFX synthétisés au chargement (aucun fichier audio)
     local function synth(fn, dur)
         local rate = 22050
         local n = math.floor(dur * rate)
         local sd = love.sound.newSoundData(n, rate, 16, 1)
-        for i = 0, n - 1 do sd:setSample(i, fn(i / rate, i / n)) end
+        for i = 0, n - 1 do
+            sd:setSample(i, fn(i / rate, i / n))
+        end
         return love.audio.newSource(sd)
     end
-    local function nz() return math.random() * 2 - 1 end
+    local function nz()
+        return math.random() * 2 - 1
+    end
     sfx = {}
-    sfx.shoot = synth(function(t, p) return math.sin(2 * math.pi * (700 * t - 200 * t * t)) * (1 - p) ^ 2 * 0.4 end, 0.06)
-    sfx.hit = synth(function(t, p) return nz() * (1 - p) ^ 3 * 0.35 end, 0.05)
-    sfx.kill = synth(function(t, p) return (math.sin(2 * math.pi * (120 * t - 250 * t * t)) * (1 - p) ^ 2 + nz() * (1 - p) ^ 3 * 0.5) * 0.5 end, 0.12)
-    sfx.dash = synth(function(t, p) return nz() * (1 - p) ^ 2 * 0.3 end, 0.08)
-    sfx.nova = synth(function(t, p) return (math.sin(2 * math.pi * (200 * t - 240 * t * t)) * (1 - p) ^ 1.5 + nz() * (1 - p) ^ 2 * 0.5) * 0.5 end, 0.25)
+    sfx.shoot = synth(function(t, p)
+        return math.sin(2 * math.pi * (700 * t - 200 * t * t)) * (1 - p) ^ 2 * 0.4
+    end, 0.06)
+    sfx.hit = synth(function(_, p)
+        return nz() * (1 - p) ^ 3 * 0.35
+    end, 0.05)
+    sfx.kill = synth(function(t, p)
+        return (math.sin(2 * math.pi * (120 * t - 250 * t * t)) * (1 - p) ^ 2 + nz() * (1 - p) ^ 3 * 0.5) * 0.5
+    end, 0.12)
+    sfx.dash = synth(function(_, p)
+        return nz() * (1 - p) ^ 2 * 0.3
+    end, 0.08)
+    sfx.nova = synth(function(t, p)
+        return (math.sin(2 * math.pi * (200 * t - 240 * t * t)) * (1 - p) ^ 1.5 + nz() * (1 - p) ^ 2 * 0.5) * 0.5
+    end, 0.25)
     sfx.levelup = synth(function(t, p)
         local idx = math.min(2, math.floor(p * 3))
         return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
     end, 0.36)
-    sfx.hurt = synth(function(t, p) return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4 end, 0.12)
-    sfx.heal = synth(function(t, p) return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3 end, 0.15)
+    sfx.hurt = synth(function(t, p)
+        return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4
+    end, 0.12)
+    sfx.heal = synth(function(t, p)
+        return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3
+    end, 0.15)
     -- Musique : deux boucles synthétisées (GDD 12) : ambiance vent + morceau gothique de boss.
     -- Boucles sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée.
     local function smooth_loop(sd, fadeN)
         local n = sd:getSampleCount()
         local head = {}
-        for i = 0, fadeN - 1 do head[i + 1] = sd:getSample(i) end
+        for i = 0, fadeN - 1 do
+            head[i + 1] = sd:getSample(i)
+        end
         for i = 0, fadeN - 1 do
             local a = i / fadeN
             local j = n - fadeN + i
@@ -1243,16 +1767,19 @@ function love.load(args)  -- args: command-line arguments after the game folder
     local function synth_music(fn, dur)
         local n = math.floor(dur * 22050)
         local sd = love.sound.newSoundData(n, 22050, 16, 1)
-        for i = 0, n - 1 do sd:setSample(i, fn(i / 22050)) end
+        for i = 0, n - 1 do
+            sd:setSample(i, fn(i / 22050))
+        end
         smooth_loop(sd, math.floor(22050 * 0.4))
         local src = love.audio.newSource(sd)
         src:setLooping(true)
         return src
     end
     music.explore = (function()
-        local y = 0  -- état du passe-bas un pôle
+        local y = 0 -- état du passe-bas un pôle
         return synth_music(function(t)
-            local gust = (0.55 + 0.45 * math.sin(2 * math.pi * t / 8)) * (0.7 + 0.3 * math.sin(2 * math.pi * t / 4 + 1.3))
+            local gust = (0.55 + 0.45 * math.sin(2 * math.pi * t / 8))
+                * (0.7 + 0.3 * math.sin(2 * math.pi * t / 4 + 1.3))
             y = y + 0.12 * ((math.random() * 2 - 1) * gust - y)
             local drone = math.sin(2 * math.pi * 55 * t) + 0.5 * math.sin(2 * math.pi * 82.5 * t)
             return (y * 1.6 + drone * 0.25 * (0.8 + 0.2 * math.sin(2 * math.pi * t / 4))) * 0.16
@@ -1268,21 +1795,27 @@ function love.load(args)  -- args: command-line arguments after the game folder
         local bar = math.floor(t / 2.4) % 4
         local bt = t - bar * 2.4
         local v = 0
-        for _, k0 in ipairs({ 0, 1.2 }) do  -- kick battement de coeur, temps 1 et 3
+        for _, k0 in ipairs({ 0, 1.2 }) do -- kick battement de coeur, temps 1 et 3
             local tau = bt - k0
             if tau >= 0 and tau < 0.3 then
                 v = v + math.sin(2 * math.pi * (100 * tau - 110 * tau * tau)) * math.exp(-12 * tau) * 0.5
             end
         end
-        for _, nt in ipairs(BARPAT[bar + 1]) do  -- arpège mineur rare, timbre cloche
+        for _, nt in ipairs(BARPAT[bar + 1]) do -- arpège mineur rare, timbre cloche
             local tau = bt - nt[1]
             if tau >= 0 and tau < 1 then
-                v = v + (math.sin(2 * math.pi * nt[2] * tau) * math.exp(-5 * tau) * 0.5
-                    + math.sin(4 * math.pi * nt[2] * tau) * math.exp(-9 * tau) * 0.15) * 0.32
+                v = v
+                    + (
+                            math.sin(2 * math.pi * nt[2] * tau) * math.exp(-5 * tau) * 0.5
+                            + math.sin(4 * math.pi * nt[2] * tau) * math.exp(-9 * tau) * 0.15
+                        )
+                        * 0.32
             end
         end
-        return v + (math.sin(2 * math.pi * 73.42 * t) + 0.7 * math.sin(2 * math.pi * 110 * t))
-            * (0.8 + 0.2 * math.sin(2 * math.pi * t / 1.6)) * 0.1
+        return v
+            + (math.sin(2 * math.pi * 73.42 * t) + 0.7 * math.sin(2 * math.pi * 110 * t))
+                * (0.8 + 0.2 * math.sin(2 * math.pi * t / 1.6))
+                * 0.1
     end, 9.6)
     music.explore:setVolume(MUS_VOL)
     music.boss:setVolume(0)
@@ -1303,15 +1836,23 @@ function love.load(args)  -- args: command-line arguments after the game folder
     if check.uishot then
         reset()
         local uishot = check.uishot
-        if uishot == "pause" then mode, pauseOpen = "play", true
+        if uishot == "pause" then
+            mode, pauseOpen = "play", true
         else
             mode = ({ title = "title", help = "help", shop = "shop" })[uishot] or "shop"
-            if mode == "shop" then meta.souls, meta.upg.vit = 500, 1 end
+            if mode == "shop" then
+                meta.souls, meta.upg.vit = 500, 1
+            end
         end
     end
-    if check.selftest then selftest() end
+    if check.selftest then
+        selftest()
+    end
     if check.bossshot then
-        if check.bossshot ~= true then floor = check.bossshot new_floor() end
+        if check.bossshot ~= true then
+            floor = check.bossshot
+            new_floor()
+        end
         for _, r in ipairs(rooms) do
             if r.type == "boss" then
                 enter_room(r)
@@ -1329,84 +1870,153 @@ function love.load(args)  -- args: command-line arguments after the game folder
         end
     end
     if check.invshot then
-        for _, id in ipairs({ "ember_fang", "pyre_heart", "ghost_chain", "blaze_totem",
-                              "spectral_glass", "iron_plate", "ward_stone", "hollow_crown",
-                              "moss_plate", "ember_glass", "knight_relic", "hollow_chalice",
-                              "grave_ember", "ash_tooth" }) do give_item(id) end
+        for _, id in ipairs({
+            "ember_fang",
+            "pyre_heart",
+            "ghost_chain",
+            "blaze_totem",
+            "spectral_glass",
+            "iron_plate",
+            "ward_stone",
+            "hollow_crown",
+            "moss_plate",
+            "ember_glass",
+            "knight_relic",
+            "hollow_chalice",
+            "grave_ember",
+            "ash_tooth",
+        }) do
+            give_item(id)
+        end
         invOpen = true
     end
 end
 
 function love.keypressed(key)
     if mode == "title" then
-        if key == "escape" then love.event.quit(); return
-        elseif key == "w" or key == "z" or key == "up" then menuSel = (menuSel - 2) % #TITLE_ITEMS + 1
-        elseif key == "s" or key == "down" then menuSel = menuSel % #TITLE_ITEMS + 1
-        elseif key == "space" or key == "enter" then title_activate() end
+        if key == "escape" then
+            love.event.quit()
+            return
+        elseif key == "w" or key == "z" or key == "up" then
+            menuSel = (menuSel - 2) % #TITLE_ITEMS + 1
+        elseif key == "s" or key == "down" then
+            menuSel = menuSel % #TITLE_ITEMS + 1
+        elseif key == "space" or key == "enter" then
+            title_activate()
+        end
         return
     end
     if mode == "help" then
-        if key == "escape" or key == "space" or key == "enter" then mode = "title" end
+        if key == "escape" or key == "space" or key == "enter" then
+            mode = "title"
+        end
         return
     end
     if mode == "shop" then
-        if key == "escape" then mode = "title"; return end
-        if key == "w" or key == "z" or key == "up" then shopSel = (shopSel - 2) % #META_UPG + 1
-        elseif key == "s" or key == "down" then shopSel = shopSel % #META_UPG + 1
-        elseif key == "space" or key == "enter" then buy_meta(shopSel) end
+        if key == "escape" then
+            mode = "title"
+            return
+        end
+        if key == "w" or key == "z" or key == "up" then
+            shopSel = (shopSel - 2) % #META_UPG + 1
+        elseif key == "s" or key == "down" then
+            shopSel = shopSel % #META_UPG + 1
+        elseif key == "space" or key == "enter" then
+            buy_meta(shopSel)
+        end
         return
     end
     if key == "escape" then
         if not levelup and not invOpen and not dead and not victory then
             pauseOpen = not pauseOpen
             pauseSel = 1
-            if pauseOpen then music.explore:pause() music.boss:pause()
-            else music.explore:play() music.boss:play() end
-        end
-        return
-    end
-    if pauseOpen then
-        if key == "w" or key == "z" or key == "up" then pauseSel = (pauseSel - 2) % #PAUSE_ITEMS + 1
-        elseif key == "s" or key == "down" then pauseSel = pauseSel % #PAUSE_ITEMS + 1
-        elseif key == "space" or key == "enter" then pause_activate() end
-        return
-    end
-    if levelup then
-        if key == "1" then pick_upgrade(1)
-        elseif key == "2" then pick_upgrade(2)
-        elseif key == "3" then pick_upgrade(3) end
-        return
-    end
-    if invOpen then
-        if key == "i" or key == "tab" then invOpen = false end
-        return
-    end
-    if key == "i" or key == "tab" then invOpen = true return end
-    if key == "space" then do_dash() return end
-    if key == "e" then do_nova() return end
-    if key == "r" and (dead or victory) then reset() end
-    if key == "t" and (dead or victory) then mode = "title" end
-end
-
-local view  -- écran -> canvas, mis à jour au draw pour cliquer dans l'UI
-
-function love.mousepressed(x, y, button)
-    if button ~= 1 or not view then return end
-    local my = (y - view.y) / view.scale
-    if mode == "title" then
-        for i = 1, #TITLE_ITEMS do
-            if my >= 168 + (i - 1) * 30 - 10 and my <= 168 + (i - 1) * 30 + 10 then
-                menuSel = i title_activate() return
+            if pauseOpen then
+                music.explore:pause()
+                music.boss:pause()
+            else
+                music.explore:play()
+                music.boss:play()
             end
         end
         return
     end
-    if mode == "help" then mode = "title"; return end
+    if pauseOpen then
+        if key == "w" or key == "z" or key == "up" then
+            pauseSel = (pauseSel - 2) % #PAUSE_ITEMS + 1
+        elseif key == "s" or key == "down" then
+            pauseSel = pauseSel % #PAUSE_ITEMS + 1
+        elseif key == "space" or key == "enter" then
+            pause_activate()
+        end
+        return
+    end
+    if levelup then
+        if key == "1" then
+            pick_upgrade(1)
+        elseif key == "2" then
+            pick_upgrade(2)
+        elseif key == "3" then
+            pick_upgrade(3)
+        end
+        return
+    end
+    if invOpen then
+        if key == "i" or key == "tab" then
+            invOpen = false
+        end
+        return
+    end
+    if key == "i" or key == "tab" then
+        invOpen = true
+        return
+    end
+    if key == "space" then
+        do_dash()
+        return
+    end
+    if key == "e" then
+        do_nova()
+        return
+    end
+    if key == "r" and (dead or victory) then
+        reset()
+    end
+    if key == "t" and (dead or victory) then
+        mode = "title"
+    end
+end
+
+local view -- écran -> canvas, mis à jour au draw pour cliquer dans l'UI
+
+function love.mousepressed(_, y, button)
+    if button ~= 1 or not view then
+        return
+    end
+    local my = (y - view.y) / view.scale
+    if mode == "title" then
+        for i = 1, #TITLE_ITEMS do
+            if my >= 168 + (i - 1) * 30 - 10 and my <= 168 + (i - 1) * 30 + 10 then
+                menuSel = i
+                title_activate()
+                return
+            end
+        end
+        return
+    end
+    if mode == "help" then
+        mode = "title"
+        return
+    end
     if mode == "shop" then
-        if my >= 288 and my <= 312 then mode = "title"; return end
+        if my >= 288 and my <= 312 then
+            mode = "title"
+            return
+        end
         for i = 1, #META_UPG do
             if my >= 104 + (i - 1) * 52 - 14 and my <= 104 + (i - 1) * 52 + 22 then
-                shopSel = i buy_meta(i) return
+                shopSel = i
+                buy_meta(i)
+                return
             end
         end
         return
@@ -1414,27 +2024,41 @@ function love.mousepressed(x, y, button)
     if pauseOpen then
         for i = 1, #PAUSE_ITEMS do
             if my >= 152 + (i - 1) * 28 - 10 and my <= 152 + (i - 1) * 28 + 10 then
-                pauseSel = i pause_activate() return
+                pauseSel = i
+                pause_activate()
+                return
             end
         end
         return
     end
     if levelup then
         for i = 1, 3 do
-            if my >= 148 + i * 28 - 14 and my <= 148 + i * 28 + 14 then pick_upgrade(i) end
+            if my >= 148 + i * 28 - 14 and my <= 148 + i * 28 + 14 then
+                pick_upgrade(i)
+            end
         end
     end
 end
 
 function love.update(dt)
     if check.frames == check.count then
-        print(("RUN OK frames=%d dead=%s victory=%s floor=%d/%d level=%d save=%s")
-            :format(check.count, tostring(dead or false), tostring(victory or false), floor or 0, MAXFLOOR,
-                    player and player.level or 0, love.filesystem.getSaveDirectory()))
+        print(
+            ("RUN OK frames=%d dead=%s victory=%s floor=%d/%d level=%d save=%s"):format(
+                check.count,
+                tostring(dead or false),
+                tostring(victory or false),
+                floor or 0,
+                MAXFLOOR,
+                player and player.level or 0,
+                love.filesystem.getSaveDirectory()
+            )
+        )
         love.event.quit(0)
         return
     end
-    if check.frames then dt = STEP end  -- repeatable scripted run
+    if check.frames then
+        dt = STEP
+    end -- repeatable scripted run
     if mode == "play" and not pauseOpen then
         musicF = musicF + math.max(-dt * 2, math.min(dt * 2, musicTarget - musicF))
         music.explore:setVolume((1 - musicF) * MUS_VOL)
@@ -1449,7 +2073,10 @@ function love.update(dt)
 end
 
 local function wall_seg(x, y, w, h, plain)
-    if plain then love.graphics.rectangle("fill", x, y, w, h) return end
+    if plain then
+        love.graphics.rectangle("fill", x, y, w, h)
+        return
+    end
     local wimg = sprites["wall" .. (floor == 2 and "2" or (floor == 3 and "3" or ""))]
     if h > w then
         for py = 0, h - 1, 16 do
@@ -1492,10 +2119,10 @@ end
 local function finish_draw()
     love.graphics.setCanvas()
     local w, h = love.graphics.getDimensions()
-    local s = math.max(1, math.floor(math.min(w / W, h / H)))  -- integer scale only
+    local s = math.max(1, math.floor(math.min(w / W, h / H))) -- integer scale only
     local ox, oy = math.floor((w - W * s) / 2), math.floor((h - H * s) / 2)
     view = { scale = s, y = oy }
-    love.graphics.setColor(1, 1, 1)  -- le blit canvas->ecran hérite de la couleur courante : la dernière ligne HUD laisse alpha 0.55
+    love.graphics.setColor(1, 1, 1) -- le blit canvas->ecran hérite de la couleur courante : la dernière ligne HUD laisse alpha 0.55
     love.graphics.draw(canvas, ox, oy, 0, s, s)
     if check.frames == check.count and check.shot then
         love.graphics.captureScreenshot(check.shot)
@@ -1509,9 +2136,19 @@ local function draw_menu()
         love.graphics.setColor(1, 1, 1)
         love.graphics.draw(sprites.player_idle, sprites.playerQ[3], W / 2 - 24, 88)
         for i = 1, #TITLE_ITEMS do
-            if i == menuSel then love.graphics.setColor(0.95, 0.85, 0.55) else love.graphics.setColor(0.55, 0.55, 0.62) end
+            if i == menuSel then
+                love.graphics.setColor(0.95, 0.85, 0.55)
+            else
+                love.graphics.setColor(0.55, 0.55, 0.62)
+            end
             local label = TITLE_ITEMS[i]
-            love.graphics.printf(i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "), 0, 168 + (i - 1) * 30, W, "center")
+            love.graphics.printf(
+                i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "),
+                0,
+                168 + (i - 1) * 30,
+                W,
+                "center"
+            )
         end
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.6, 0.6, 0.7)
@@ -1537,7 +2174,9 @@ local function draw_menu()
             "SOULS BUY PERMANENT UPGRADES.",
         }
         for i, s in ipairs(lines) do
-            if s ~= "" then love.graphics.printf(s, 0, 76 + (i - 1) * 16, W, "center") end
+            if s ~= "" then
+                love.graphics.printf(s, 0, 76 + (i - 1) * 16, W, "center")
+            end
         end
         love.graphics.setColor(0.4, 0.4, 0.46)
         love.graphics.printf("ESC OR CLICK: BACK", 0, 320, W, "center")
@@ -1551,10 +2190,26 @@ local function draw_menu()
             local r = meta.upg[u.id] or 0
             local sel = i == shopSel
             local y = 104 + (i - 1) * 52
-            if sel then love.graphics.setColor(0.95, 0.85, 0.55) else love.graphics.setColor(0.55, 0.55, 0.62) end
-            love.graphics.printf((sel and "> " or "   ") .. u.name .. "  " .. r .. "/" .. u.max .. (sel and " <" or ""), 0, y, W, "center")
+            if sel then
+                love.graphics.setColor(0.95, 0.85, 0.55)
+            else
+                love.graphics.setColor(0.55, 0.55, 0.62)
+            end
+            love.graphics.printf(
+                (sel and "> " or "   ") .. u.name .. "  " .. r .. "/" .. u.max .. (sel and " <" or ""),
+                0,
+                y,
+                W,
+                "center"
+            )
             love.graphics.setFont(panelFont)
-            love.graphics.printf(u.desc .. "     " .. (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS"), 0, y + 20, W, "center")
+            love.graphics.printf(
+                u.desc .. "     " .. (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS"),
+                0,
+                y + 20,
+                W,
+                "center"
+            )
             love.graphics.setFont(fontMain)
         end
         love.graphics.setFont(panelFont)
@@ -1577,20 +2232,30 @@ local function draw_room()
     local ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
     love.graphics.push()
     local k = shakeT / shakeDur
-    love.graphics.translate(ox + (love.math.random() * 2 - 1) * shakeAmp * k, oy + (love.math.random() * 2 - 1) * shakeAmp * k)
-    love.graphics.scale(2)  -- G1a : monde 320x180 rendu x2 sur canvas 640x360
+    love.graphics.translate(
+        ox + (love.math.random() * 2 - 1) * shakeAmp * k,
+        oy + (love.math.random() * 2 - 1) * shakeAmp * k
+    )
+    love.graphics.scale(2) -- G1a : monde 320x180 rendu x2 sur canvas 640x360
 
-    if floor == 2 then love.graphics.setColor(0.09, 0.10, 0.14)
-    elseif floor == 3 then love.graphics.setColor(0.14, 0.09, 0.10)
-    else love.graphics.setColor(0.12, 0.10, 0.14) end
+    if floor == 2 then
+        love.graphics.setColor(0.09, 0.10, 0.14)
+    elseif floor == 3 then
+        love.graphics.setColor(0.14, 0.09, 0.10)
+    else
+        love.graphics.setColor(0.12, 0.10, 0.14)
+    end
     love.graphics.rectangle("fill", 0, 0, r.w, r.h)
     love.graphics.setColor(1, 1, 1)
     local suf = floor == 2 and "2" or (floor == 3 and "3" or "")
     for ty = 0, r.h / 16 - 1 do
         for tx = 0, r.w / 16 - 1 do
             local fimg = sprites["floor_a" .. suf]
-            if (tx * 5 + ty * 3) % 11 == 0 then fimg = sprites["floor_c" .. suf]
-            elseif (tx + ty) % 2 ~= 0 then fimg = sprites["floor_b" .. suf] end
+            if (tx * 5 + ty * 3) % 11 == 0 then
+                fimg = sprites["floor_c" .. suf]
+            elseif (tx + ty) % 2 ~= 0 then
+                fimg = sprites["floor_b" .. suf]
+            end
             local fs = 16 / fimg:getWidth()
             love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
         end
@@ -1599,34 +2264,66 @@ local function draw_room()
     -- walls with gaps at doors
     love.graphics.setColor(1, 1, 1)
     local half = 14
-    if r.doors.n then wall_seg(0, -8, r.w / 2 - half, 8) wall_seg(r.w / 2 + half, -8, r.w / 2 - half, 8)
-    else wall_seg(0, -8, r.w, 8) end
-    if r.doors.s then wall_seg(0, r.h, r.w / 2 - half, 8) wall_seg(r.w / 2 + half, r.h, r.w / 2 - half, 8)
-    else wall_seg(0, r.h, r.w, 8) end
-    if r.doors.w then wall_seg(-8, 0, 8, r.h / 2 - half) wall_seg(-8, r.h / 2 + half, 8, r.h / 2 - half)
-    else wall_seg(-8, 0, 8, r.h) end
-    if r.doors.e then wall_seg(r.w, 0, 8, r.h / 2 - half) wall_seg(r.w, r.h / 2 + half, 8, r.h / 2 - half)
-    else wall_seg(r.w, 0, 8, r.h) end
+    if r.doors.n then
+        wall_seg(0, -8, r.w / 2 - half, 8)
+        wall_seg(r.w / 2 + half, -8, r.w / 2 - half, 8)
+    else
+        wall_seg(0, -8, r.w, 8)
+    end
+    if r.doors.s then
+        wall_seg(0, r.h, r.w / 2 - half, 8)
+        wall_seg(r.w / 2 + half, r.h, r.w / 2 - half, 8)
+    else
+        wall_seg(0, r.h, r.w, 8)
+    end
+    if r.doors.w then
+        wall_seg(-8, 0, 8, r.h / 2 - half)
+        wall_seg(-8, r.h / 2 + half, 8, r.h / 2 - half)
+    else
+        wall_seg(-8, 0, 8, r.h)
+    end
+    if r.doors.e then
+        wall_seg(r.w, 0, 8, r.h / 2 - half)
+        wall_seg(r.w, r.h / 2 + half, 8, r.h / 2 - half)
+    else
+        wall_seg(r.w, 0, 8, r.h)
+    end
     -- locked doors
     if not r.cleared then
         love.graphics.setColor(0.5, 0.15, 0.15)
         for dname in pairs(r.doors) do
             local px, py = gen.GAPOUT[dname](r)
-            if dname == "n" or dname == "s" then wall_seg(px - half, py - 2, half * 2, 4, true)
-            else wall_seg(px - 2, py - half, 4, half * 2, true) end
+            if dname == "n" or dname == "s" then
+                wall_seg(px - half, py - 2, half * 2, 4, true)
+            else
+                wall_seg(px - 2, py - half, 4, half * 2, true)
+            end
         end
     end
 
     -- entities
     love.graphics.setColor(1, 1, 1)
-    if r.chest then love.graphics.draw(sprites.chest, r.w / 2 - 6, r.h / 2 - 5, 0, 0.5, 0.5) end
-    if r.exit then love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5) end
-    for _, o in ipairs(orbs) do love.graphics.draw(o.heal and sprites.orb_heal or sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5) end
-    for _, d in ipairs(drops) do love.graphics.draw(sprites["drop_" .. (itemTag[d.id] or "armor")], d.x - 4, d.y - 4, 0, 0.5, 0.5) end
-    for _, b in ipairs(bullets) do love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5) end
-    for _, b in ipairs(ebullets) do love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5) end
+    if r.chest then
+        love.graphics.draw(sprites.chest, r.w / 2 - 6, r.h / 2 - 5, 0, 0.5, 0.5)
+    end
+    if r.exit then
+        love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5)
+    end
+    for _, o in ipairs(orbs) do
+        love.graphics.draw(o.heal and sprites.orb_heal or sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5)
+    end
+    for _, d in ipairs(drops) do
+        love.graphics.draw(sprites["drop_" .. (itemTag[d.id] or "armor")], d.x - 4, d.y - 4, 0, 0.5, 0.5)
+    end
+    for _, b in ipairs(bullets) do
+        love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5)
+    end
+    for _, b in ipairs(ebullets) do
+        love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5)
+    end
     for _, e in ipairs(enemies) do
-        local qn = e.boss and (e.boss2 and "boss2" or (e.boss3 and "boss3" or "boss")) or ("enemy_" .. (e.typ or "base"))
+        local qn = e.boss and (e.boss2 and "boss2" or (e.boss3 and "boss3" or "boss"))
+            or ("enemy_" .. (e.typ or "base"))
         local img = e.animImg or sprites[qn]
         if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
             love.graphics.setColor(2.5, 2.5, 2.5)
@@ -1637,11 +2334,31 @@ local function draw_room()
         end
         local fw = e.boss and 32 or 24
         local s = fw / img:getHeight()
-        love.graphics.draw(img, e.animQ or sprites.q[qn][(e.animF or 0) + 1], math.floor(e.x - fw / 2), math.floor(e.y - fw / 2), 0, s, s)
+        love.graphics.draw(
+            img,
+            e.animQ or sprites.q[qn][(e.animF or 0) + 1],
+            math.floor(e.x - fw / 2),
+            math.floor(e.y - fw / 2),
+            0,
+            s,
+            s
+        )
     end
-    if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
+    if player.dashT > 0 then
+        love.graphics.setColor(1.8, 1.8, 1.8)
+    else
+        love.graphics.setColor(1, 1, 1)
+    end
     local ps = 24 / sprites.player_idle:getHeight()
-    love.graphics.draw(player.animImg or sprites.player_idle, player.animQ or sprites.playerQ[3], math.floor(player.x - 12), math.floor(player.y - 12), 0, ps, ps)
+    love.graphics.draw(
+        player.animImg or sprites.player_idle,
+        player.animQ or sprites.playerQ[3],
+        math.floor(player.x - 12),
+        math.floor(player.y - 12),
+        0,
+        ps,
+        ps
+    )
     for _, p in ipairs(particles) do
         love.graphics.setColor(p.col[1], p.col[2], p.col[3], math.max(0, p.life / p.max))
         love.graphics.rectangle("fill", math.floor(p.x), math.floor(p.y), p.sz, p.sz)
@@ -1661,8 +2378,19 @@ local function draw_room()
         love.graphics.draw(sprites["drop_" .. (itemTag[id] or "armor")], ix, 36, 0, 0.5, 0.5)
         ix = ix + 12
     end
-    love.graphics.printf(("Lv %d  Floor %d/%d  %d:%02d"):format(player.level, floor, MAXFLOOR,
-        math.floor(time / 60), math.floor(time % 60)), 0, 8, W - 12, "right")
+    love.graphics.printf(
+        ("Lv %d  Floor %d/%d  %d:%02d"):format(
+            player.level,
+            floor,
+            MAXFLOOR,
+            math.floor(time / 60),
+            math.floor(time % 60)
+        ),
+        0,
+        8,
+        W - 12,
+        "right"
+    )
     love.graphics.setColor(0.85, 0.75, 0.95)
     love.graphics.print("Souls " .. meta.souls, 12, 12)
     draw_orb(44, 316, 30, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
@@ -1680,9 +2408,16 @@ local function draw_room()
     end
     if not invOpen then
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf(("Dash %s | Nova %s"):format(
-            player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
-            player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"), 8, H - 46, 624, "center")
+        love.graphics.printf(
+            ("Dash %s | Nova %s"):format(
+                player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
+                player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"
+            ),
+            8,
+            H - 46,
+            624,
+            "center"
+        )
     end
     if time < 8 and not invOpen then
         love.graphics.printf("ZQSD/WASD: move", 8, H - 90, 624, "center")
@@ -1720,7 +2455,12 @@ local function draw_room()
         for i = 1, math.min(14, #player.itemList) do
             local col, row = math.floor((i - 1) / 7), (i - 1) % 7
             local it
-            for _, cand in ipairs(ITEMS) do if cand.id == player.itemList[i] then it = cand break end end
+            for _, cand in ipairs(ITEMS) do
+                if cand.id == player.itemList[i] then
+                    it = cand
+                    break
+                end
+            end
             local name = (player.itemList[i]:gsub("_", " "):gsub("^%l", string.upper))
             love.graphics.setColor(0.85, 0.75, 0.95)
             love.graphics.print(name .. " (" .. table.concat(it.tags, ", ") .. ")", 40 + col * 300, 68 + row * 20)
@@ -1729,12 +2469,26 @@ local function draw_room()
         love.graphics.printf("SYNERGIES", 0, 208, W, "center")
         for si, s in ipairs(SYNERGIES) do
             local ok = true
-            for tag, n in pairs(s.need) do if (player.tags[tag] or 0) < n then ok = false end end
-            if ok then love.graphics.setColor(0.5, 0.9, 0.6) else love.graphics.setColor(0.6, 0.6, 0.6, 0.35) end
+            for tag, n in pairs(s.need) do
+                if (player.tags[tag] or 0) < n then
+                    ok = false
+                end
+            end
+            if ok then
+                love.graphics.setColor(0.5, 0.9, 0.6)
+            else
+                love.graphics.setColor(0.6, 0.6, 0.6, 0.35)
+            end
             local need = {}
-            for tag, n in pairs(s.need) do need[#need + 1] = tag .. " x" .. n end
+            for tag, n in pairs(s.need) do
+                need[#need + 1] = tag .. " x" .. n
+            end
             table.sort(need)
-            love.graphics.print((ok and "+ " or "- ") .. s.id .. " (" .. table.concat(need, ", ") .. ")", 40, 228 + (si - 1) * 20)
+            love.graphics.print(
+                (ok and "+ " or "- ") .. s.id .. " (" .. table.concat(need, ", ") .. ")",
+                40,
+                228 + (si - 1) * 20
+            )
         end
         love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf("I / tab: close", 0, 336, W, "center")
@@ -1747,9 +2501,19 @@ local function draw_room()
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 30, W, "center")
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
-        love.graphics.printf(("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
-            math.floor(time / 60), math.floor(time % 60), player.level, floor, MAXFLOOR),
-            0, H / 2 - 6, W, "center")
+        love.graphics.printf(
+            ("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
+                math.floor(time / 60),
+                math.floor(time % 60),
+                player.level,
+                floor,
+                MAXFLOOR
+            ),
+            0,
+            H / 2 - 6,
+            W,
+            "center"
+        )
         love.graphics.printf("R: retry   T: title", 0, H / 2 + 30, W, "center")
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.7, 0.65, 0.75)
@@ -1763,8 +2527,18 @@ local function draw_room()
         love.graphics.setColor(0.95, 0.85, 0.55)
         love.graphics.printf("PAUSED", 0, 108, W, "center")
         for i = 1, #PAUSE_ITEMS do
-            if i == pauseSel then love.graphics.setColor(0.95, 0.85, 0.55) else love.graphics.setColor(0.55, 0.55, 0.62) end
-            love.graphics.printf(i == pauseSel and (" > " .. PAUSE_ITEMS[i] .. " < ") or ("   " .. PAUSE_ITEMS[i] .. "   "), 0, 152 + (i - 1) * 28, W, "center")
+            if i == pauseSel then
+                love.graphics.setColor(0.95, 0.85, 0.55)
+            else
+                love.graphics.setColor(0.55, 0.55, 0.62)
+            end
+            love.graphics.printf(
+                i == pauseSel and (" > " .. PAUSE_ITEMS[i] .. " < ") or ("   " .. PAUSE_ITEMS[i] .. "   "),
+                0,
+                152 + (i - 1) * 28,
+                W,
+                "center"
+            )
         end
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.55, 0.55, 0.62)

@@ -14,6 +14,8 @@ local argv = table.concat(arg or {}, " ")
 if argv:find("--frames", 1, true) or argv:find("--shot", 1, true) then
     function love.errorhandler(msg)
         print("ERROR: " .. tostring(msg) .. debug.traceback("", 2))
-        return function() return 1 end
+        return function()
+            return 1
+        end
     end
 end

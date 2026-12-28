@@ -14,13 +14,39 @@ M.DIRS = {
 M.OPP = { n = "s", s = "n", e = "w", w = "e" }
 
 -- Points franchissables (centres des ouvertures), en coordonnées de salle.
-M.GAP = { n = function(r) return r.w / 2, 6 end, s = function(r) return r.w / 2, r.h - 6 end,
-          e = function(r) return r.w - 6, r.h / 2 end, w = function(r) return 6, r.h / 2 end }
+M.GAP = {
+    n = function(r)
+        return r.w / 2, 6
+    end,
+    s = function(r)
+        return r.w / 2, r.h - 6
+    end,
+    e = function(r)
+        return r.w - 6, r.h / 2
+    end,
+    w = function(r)
+        return 6, r.h / 2
+    end,
+}
 -- Points posés sur le mur, pour détecter une transition.
-M.GAPOUT = { n = function(r) return r.w / 2, 0 end, s = function(r) return r.w / 2, r.h end,
-             e = function(r) return r.w, r.h / 2 end, w = function(r) return 0, r.h / 2 end }
+M.GAPOUT = {
+    n = function(r)
+        return r.w / 2, 0
+    end,
+    s = function(r)
+        return r.w / 2, r.h
+    end,
+    e = function(r)
+        return r.w, r.h / 2
+    end,
+    w = function(r)
+        return 0, r.h / 2
+    end,
+}
 
-local function key(gx, gy) return gx .. "," .. gy end
+local function key(gx, gy)
+    return gx .. "," .. gy
+end
 
 function M.genFloor(floor, seed)
     local rng = love.math.newRandomGenerator(seed)
@@ -28,13 +54,22 @@ function M.genFloor(floor, seed)
 
     local function add(gx, gy, typ)
         local sz = "normal"
-        if typ == "fight" then sz = ({ "small", "normal", "big" })[rng:random(3)]
-        elseif typ == "boss" then sz = "big" end
+        if typ == "fight" then
+            sz = ({ "small", "normal", "big" })[rng:random(3)]
+        elseif typ == "boss" then
+            sz = "big"
+        end
         local r = {
-            gx = gx, gy = gy, type = typ,
-            w = SIZES[sz][1] * TILE, h = SIZES[sz][2] * TILE,
-            doors = {}, cleared = typ ~= "fight" and typ ~= "boss",
-            entered = false, spawned = false, chest = typ == "treasure",
+            gx = gx,
+            gy = gy,
+            type = typ,
+            w = SIZES[sz][1] * TILE,
+            h = SIZES[sz][2] * TILE,
+            doors = {},
+            cleared = typ ~= "fight" and typ ~= "boss",
+            entered = false,
+            spawned = false,
+            chest = typ == "treasure",
             count = (typ == "fight") and (2 + floor + rng:random(3)) or 0,
         }
         rooms[#rooms + 1] = r
@@ -45,8 +80,11 @@ function M.genFloor(floor, seed)
     local function free_dir(r)
         local dirs = {}
         for _, d in ipairs(M.DIRS) do
-            if not byKey[key(r.gx + d.dx, r.gy + d.dy)]
-                and math.abs(r.gx + d.dx) <= 3 and math.abs(r.gy + d.dy) <= 3 then
+            if
+                not byKey[key(r.gx + d.dx, r.gy + d.dy)]
+                and math.abs(r.gx + d.dx) <= 3
+                and math.abs(r.gy + d.dy) <= 3
+            then
                 dirs[#dirs + 1] = d
             end
         end
@@ -72,7 +110,10 @@ function M.genFloor(floor, seed)
     for k = 0, #fights - 2 do
         local i = 2 + (first - 2 + k) % (#fights - 1)
         local ds = free_dir(fights[i])
-        if #ds > 0 then anchor, dirs = fights[i], ds break end
+        if #ds > 0 then
+            anchor, dirs = fights[i], ds
+            break
+        end
     end
     assert(anchor, "no free neighbor for treasure")
     local d = dirs[rng:random(#dirs)]
@@ -104,16 +145,23 @@ function M.genFloor(floor, seed)
     -- portes entre salles voisines
     for _, r in ipairs(rooms) do
         for _, dd in ipairs(M.DIRS) do
-            if byKey[key(r.gx + dd.dx, r.gy + dd.dy)] then r.doors[dd.n] = true end
+            if byKey[key(r.gx + dd.dx, r.gy + dd.dy)] then
+                r.doors[dd.n] = true
+            end
         end
     end
     -- lore narratif (STORY.md) : salles marquées — trésorerie, puis premières salles de combat
-    local fights = 0
+    local n_fights = 0
     for _, r in ipairs(rooms) do
-        if r.type == "treasure" then r.lore = "F02"
+        if r.type == "treasure" then
+            r.lore = "F02"
         elseif r.type == "fight" then
-            fights = fights + 1
-            if fights == 1 then r.lore = "F03" elseif fights == 2 then r.lore = "F04" end
+            n_fights = n_fights + 1
+            if n_fights == 1 then
+                r.lore = "F03"
+            elseif n_fights == 2 then
+                r.lore = "F04"
+            end
         end
     end
     return rooms
@@ -122,7 +170,9 @@ end
 -- BFS depuis la salle de départ : renvoie les salles atteignables (test de connexion).
 function M.reachable(rooms)
     local byKey = {}
-    for _, r in ipairs(rooms) do byKey[key(r.gx, r.gy)] = r end
+    for _, r in ipairs(rooms) do
+        byKey[key(r.gx, r.gy)] = r
+    end
     local seen, queue = {}, { rooms[1] }
     seen[key(rooms[1].gx, rooms[1].gy)] = true
     while #queue > 0 do
@@ -137,7 +187,9 @@ function M.reachable(rooms)
     end
     local count = 0
     for _, r in ipairs(rooms) do
-        if seen[key(r.gx, r.gy)] then count = count + 1 end
+        if seen[key(r.gx, r.gy)] then
+            count = count + 1
+        end
     end
     return count
 end
