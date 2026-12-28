@@ -83,7 +83,7 @@ local function mkEnemy(x, y, typ)
     local st = EDATA[typ or "base"]
     local speed = st.speed
     if typ ~= "runner" then speed = math.min(70, st.speed + floor * 4) end
-    local m = { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base" }
+    local m = { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base", mode = "chase" }
     -- un ennemi peut être dessiné avant son premier update (enfants splitter) : anim par défaut
     local en = "enemy_" .. m.typ
     if sprites[en .. "_walk"] then
@@ -274,6 +274,8 @@ local function reset()
     runKills, endHandled = 0, false
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
+    -- pause -> titre -> nouveau run : la musique laissée en pause par le menu reste morte sinon
+    if not music.explore:isPlaying() then music.explore:play() music.boss:play() end
     newFloor()
     setLore(LORE.F01, 5)
 end
@@ -656,7 +658,8 @@ local function step(dt)
         local e = enemies[i]
         -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
         e.animT = (e.animT or 0) + dt
-        if sprites["enemy_" .. (e.typ or "base") .. "_walk"] then
+        -- les boss n'ont pas de typ : sans ce garde ils hériteraient du sheet enemy_base 8 directions
+        if not e.boss and sprites["enemy_" .. (e.typ or "base") .. "_walk"] then
             -- ennemi exporté en 8 directions : facing vers le joueur comme le player
             local en = "enemy_" .. (e.typ or "base")
             e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
@@ -696,7 +699,7 @@ local function step(dt)
                     if e.mode == "charge" then
                         e.x, e.y = e.x + e.vx * dt, e.y + e.vy * dt
                         if e.t <= 0 or e.x < 8 or e.x > r.w - 8 or e.y < 8 or e.y > r.h - 8 then
-                            e.mode, e.t = nil, 0
+                            e.mode, e.t = "chase", 0
                         end
                     elseif e.mode == "telegraph" then
                         if e.t <= 0 then
@@ -1042,6 +1045,11 @@ local function selftest()
         if enemies[1] and enemies[1].mode == "charge" then seenCh = true end
     end
     assert(seenTele and seenCh, "charger telegraph/charge did not happen")
+    -- un ennemi ordinaire est en mode chase : cycle de marche, pas la pose idle
+    enemies[1] = mkEnemy(player.x + 60, player.y, "base")
+    enemies[1].hp = 999
+    step(STEP)
+    assert(enemies[1].mode == "chase" and enemies[1].animImg == sprites.enemy_base_walk, "base enemy not walking")
     for i = #enemies, 1, -1 do enemies[i] = nil end
     enemies[1] = mkEnemy(player.x + 20, player.y, "splitter")
     killEnemy(1)
