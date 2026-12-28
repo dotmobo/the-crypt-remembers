@@ -23,6 +23,11 @@ local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, 
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 local inferno, infernoScore = false, 0
 
+local usingPad = false -- dernier peripherique d'entree utilise : les indices affichent ses touches
+local function hint(kb, pad)
+    return usingPad and pad or kb
+end
+
 local UPGRADES = {
     {
         id = "dmg",
@@ -472,9 +477,9 @@ local function give_item(id)
             local txt = it.lore
             -- les deux abilities sont annoncees en tete de banniere au ramassage
             if id == "dash_core" then
-                txt = "DASH UNLOCKED — SPACE. " .. txt
+                txt = "DASH UNLOCKED — " .. hint("SPACE", "A") .. ". " .. txt
             elseif id == "nova_core" then
-                txt = "NOVA UNLOCKED — E. " .. txt
+                txt = "NOVA UNLOCKED — " .. hint("E", "X") .. ". " .. txt
             else
                 -- nom de l'objet en tete de banniere (les ids sont deja des noms lisibles)
                 txt = (id:gsub("_", " ")):upper() .. " — " .. txt
@@ -813,25 +818,33 @@ local function move_dir()
     end
     local dx = (love.keyboard.isDown("d", "right") and 1 or 0) - (love.keyboard.isDown("a", "q", "left") and 1 or 0)
     local dy = (love.keyboard.isDown("s", "down") and 1 or 0) - (love.keyboard.isDown("w", "z", "up") and 1 or 0)
+    if dx ~= 0 or dy ~= 0 then
+        usingPad = false
+    end
     if pad then
         local jx, jy = pad:getAxes() -- getAxes renvoie tous les axes d'un coup ; l'index en argument est ignoré
+        local px, py = 0, 0
         if math.abs(jx) > 0.25 then
-            dx = dx + jx
+            px = jx
         end
         if math.abs(jy) > 0.25 then
-            dy = dy + jy
+            py = jy
         end
         if pad:isDown(12) then -- dpad : meme effet que le stick, en digital
-            dy = dy - 1
+            py = py - 1
         end
         if pad:isDown(13) then
-            dy = dy + 1
+            py = py + 1
         end
         if pad:isDown(14) then
-            dx = dx - 1
+            px = px - 1
         end
         if pad:isDown(15) then
-            dx = dx + 1
+            px = px + 1
+        end
+        if px ~= 0 or py ~= 0 then
+            dx, dy = dx + px, dy + py
+            usingPad = true
         end
     end
     return dx, dy
@@ -1861,6 +1874,7 @@ local function selftest()
     player.invuln = 0
     -- mode ENFER : la mort met à jour le record méta ; thaw consomme 8 steps, le flag
     -- doit être posé avant sinon le bloc de fin part avec inferno faux
+    meta.best = 0 -- la sauvegarde du joueur peut porter un record ; le test part de zero
     inferno = true
     infernoScore = 77
     thaw()
@@ -1985,6 +1999,17 @@ local function selftest()
     mdx, mdy = move_dir()
     assert(mdx == -1 and mdy == 0, "stick left should move in game")
     pad = nil
+    mode = "play"
+    -- suivi du peripherique : bouton pad passe les indices sur pad, frappe clavier les remet sur clavier
+    love.joystickpressed(nil, 12)
+    assert(usingPad, "pad button should switch hints to pad")
+    mode = "title"
+    love.keypressed("w", "w")
+    assert(not usingPad, "keyboard press should switch hints to keyboard")
+    assert(hint("SPACE", "A") == "SPACE", "hint should follow device")
+    usingPad = true
+    assert(hint("SPACE", "A") == "A", "hint should show pad key when pad active")
+    usingPad = false
     mode = "play"
     -- narratif : chaque objet a son lore ; la salle au trésor déclenche son inscription ;
     -- la ligne de fin de run (épitaphe ou révélation) est posée au dernier souffle
@@ -2227,7 +2252,10 @@ function love.load(args) -- args: command-line arguments after the game folder
     debug_scenes()
 end
 
-function love.keypressed(key)
+function love.keypressed(key, scancode)
+    if scancode then -- vrai frappe clavier (les appels manettes n'ont pas de scancode)
+        usingPad = false
+    end
     if mode == "title" then
         if key == "escape" then
             love.event.quit()
@@ -2338,6 +2366,7 @@ end
 
 -- manette : boutons mappes vers les memes actions que le clavier (via love.keypressed)
 function love.joystickpressed(_, button)
+    usingPad = true
     if levelup then
         if button == 12 or button == 13 then
             levelSel = levelSel + (button == 13 and 1 or -1)
@@ -2496,7 +2525,7 @@ local function draw_menu()
         love.graphics.setColor(hell and 0.75 or 0.6, hell and 0.4 or 0.6, hell and 0.38 or 0.7)
         love.graphics.printf("SOULS " .. meta.souls, 0, 316, W, "center")
         love.graphics.setColor(0.4, 0.4, 0.46)
-        love.graphics.printf("W/S: SELECT   SPACE: CONFIRM   ESC: QUIT", 0, 336, W, "center")
+        love.graphics.printf(hint("W/S: SELECT   SPACE: CONFIRM   ESC: QUIT", "DPAD: SELECT   A: CONFIRM   START: QUIT"), 0, 336, W, "center")
         love.graphics.setFont(fontMain)
     elseif mode == "options" then
         love.graphics.setColor(0.85, 0.75, 0.95)
@@ -2505,7 +2534,7 @@ local function draw_menu()
         love.graphics.printf("FULLSCREEN: " .. (meta.fullscreen and "ON" or "OFF"), 0, 168, W, "center")
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.4, 0.4, 0.46)
-        love.graphics.printf("A/D: TOGGLE   ESC: BACK", 0, 336, W, "center")
+        love.graphics.printf(hint("A/D: TOGGLE   ESC: BACK", "A: TOGGLE   B: BACK"), 0, 336, W, "center")
         love.graphics.setFont(fontMain)
     elseif mode == "help" then
         love.graphics.setColor(0.85, 0.75, 0.95)
@@ -2540,7 +2569,7 @@ local function draw_menu()
             love.graphics.printf(s, 0, 208 + (i - 1) * 16, W, "center")
         end
         love.graphics.setColor(0.4, 0.4, 0.46)
-        love.graphics.printf("ESC: BACK", 0, 320, W, "center")
+        love.graphics.printf(hint("ESC: BACK", "B: BACK"), 0, 320, W, "center")
         love.graphics.setFont(fontMain)
     else -- shop
         love.graphics.setColor(0.85, 0.75, 0.95)
@@ -2599,8 +2628,8 @@ local function draw_menu()
         end
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.4, 0.4, 0.46)
-        love.graphics.printf("< BACK (ESC)", 0, 296, W, "center")
-        love.graphics.printf("W/S: SELECT   SPACE: BUY", 0, 320, W, "center")
+        love.graphics.printf(hint("< BACK (ESC)", "< BACK (B)"), 0, 296, W, "center")
+        love.graphics.printf(hint("W/S: SELECT   SPACE: BUY", "DPAD: SELECT   A: BUY"), 0, 320, W, "center")
         love.graphics.setFont(fontMain)
     end
 end
@@ -2956,7 +2985,7 @@ local function draw_room()
             love.graphics.print(s, 340, 228 + (i - 1) * 20)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("I / tab: close", 0, 350, W, "center")
+        love.graphics.printf(hint("I / tab: close", "B: close"), 0, 350, W, "center")
         love.graphics.setFont(fontMain)
     end
 
@@ -2979,7 +3008,7 @@ local function draw_room()
             W,
             "center"
         )
-        love.graphics.printf("R: retry   T: title", 0, H / 2 + 30, W, "center")
+        love.graphics.printf(hint("R: retry   T: title", "A: retry   B: title"), 0, H / 2 + 30, W, "center")
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.7, 0.65, 0.75)
         love.graphics.printf(endLine or "", 60, H / 2 + 48, W - 120, "center")
@@ -3012,7 +3041,7 @@ local function draw_room()
         end
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.55, 0.55, 0.62)
-        love.graphics.printf("W/S: SELECT   SPACE: CONFIRM   ESC: RESUME", 0, 260, W, "center")
+        love.graphics.printf(hint("W/S: SELECT   SPACE: CONFIRM   ESC: RESUME", "DPAD: SELECT   A: CONFIRM   START: RESUME"), 0, 260, W, "center")
         love.graphics.setFont(fontMain)
     end
     love.graphics.setCanvas()
