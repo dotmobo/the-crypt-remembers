@@ -460,6 +460,9 @@ local function give_item(id)
                 txt = "DASH UNLOCKED — SPACE. " .. txt
             elseif id == "nova_core" then
                 txt = "NOVA UNLOCKED — E. " .. txt
+            else
+                -- nom de l'objet en tete de banniere (les ids sont deja des noms lisibles)
+                txt = (id:gsub("_", " ")):upper() .. " — " .. txt
             end
             set_lore(txt, 4)
             break
@@ -1547,6 +1550,11 @@ local function selftest()
     step(STEP)
     assert(not tre.chest, "chest did not open")
     assert(#player.itemList == nItems + 1 or changed(), "chest gave nothing")
+    if #player.itemList > nItems then
+        -- le nom de l'objet ramasse doit apparaitre en tete de la banniere
+        local newId = player.itemList[#player.itemList]
+        assert(loreText:find((newId:gsub("_", " ")):upper(), 1, true), "pickup banner missing item name")
+    end
     -- boss room: killing everything opens the exit, which advances the floor
     local boss = nil
     for _, r in ipairs(rooms) do
