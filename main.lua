@@ -1144,11 +1144,15 @@ local function selftest()
         "sheets ennemis 8 dirs + boss 5 frames"
     )
     assert(
-        sprites.wall2:getWidth() == 16
-            and sprites.wall3:getWidth() == 16
-            and sprites.floor_a2:getWidth() == 16
-            and sprites.floor_a3:getWidth() == 16,
-        "tuiles biomes 16x16"
+        sprites.wall:getWidth() == 32
+            and sprites.wall2:getWidth() == 32
+            and sprites.wall3:getWidth() == 32
+            and sprites.floor_a:getWidth() == 32
+            and sprites.floor_b:getWidth() == 32
+            and sprites.floor_c:getWidth() == 32
+            and sprites.floor_a2:getWidth() == 32
+            and sprites.floor_a3:getWidth() == 32,
+        "tuiles biomes 32x32"
     )
     assert(
         sprites.orb_xp:getWidth() == 12
