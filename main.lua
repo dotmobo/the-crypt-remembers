@@ -3082,6 +3082,7 @@ local function draw_menu()
         love.graphics.setColor(0.8, 0.8, 0.85)
         local lines = {
             { "MOVE: WASD / ZQSD / ARROWS", "LEFT STICK / DPAD" },
+            { "LEVEL UP: 1-3 / ARROWS", "DPAD L-R / STICK / A" },
             { "DASH: SPACE", "A" },
             { "NOVA: E", "X" },
             { "INVENTORY: I / TAB", "B" },
@@ -3105,7 +3106,7 @@ local function draw_menu()
             "SOULS BUY PERMANENT UPGRADES.",
         }
         for i, s in ipairs(tips) do
-            love.graphics.printf(s, 0, 208 + (i - 1) * 16, W, "center")
+            love.graphics.printf(s, 0, 224 + (i - 1) * 16, W, "center") -- 9e ligne de contrôles : les tips descendent
         end
         love.graphics.setColor(0.4, 0.4, 0.46)
         love.graphics.printf(hint("ESC: BACK", "B: BACK"), 0, 320, W, "center")
