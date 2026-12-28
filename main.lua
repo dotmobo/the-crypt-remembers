@@ -2114,16 +2114,28 @@ local function draw_room()
     local suf = floor == 2 and "2" or (floor == 3 and "3" or "")
     for ty = 0, r.h / 16 - 1 do
         for tx = 0, r.w / 16 - 1 do
+            -- hash multiplicatif deterministe : ~60% lisse, 30% variante, 10% fissure (pas de damier)
+            local h = (tx * 2654435761 + ty * 40503 + r.gx * 97 + r.gy * 131) % 100
             local fimg = sprites["floor_a" .. suf]
-            if (tx * 5 + ty * 3) % 11 == 0 then
+            if h < 10 then
                 fimg = sprites["floor_c" .. suf]
-            elseif (tx + ty) % 2 ~= 0 then
+            elseif h < 40 then
                 fimg = sprites["floor_b" .. suf]
             end
             local fs = 16 / fimg:getWidth()
             love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
         end
     end
+    -- ombre de contact le long des murs interieurs : profondeur immediate (coins plus fonces par superposition)
+    for _, band in ipairs({ { 6, 0.1 }, { 3, 0.14 } }) do
+        local t, a = band[1], band[2]
+        love.graphics.setColor(0, 0, 0, a)
+        love.graphics.rectangle("fill", 0, 0, r.w, t)
+        love.graphics.rectangle("fill", 0, r.h - t, r.w, t)
+        love.graphics.rectangle("fill", 0, 0, t, r.h)
+        love.graphics.rectangle("fill", r.w - t, 0, t, r.h)
+    end
+    love.graphics.setColor(1, 1, 1)
 
     -- walls with gaps at doors
     love.graphics.setColor(1, 1, 1)
