@@ -114,7 +114,7 @@ local function meta_upg_str()
 end
 
 -- États de menu : title | help | shop | play, plus l'overlay pause en jeu
-local mode, pauseOpen, menuSel, shopSel, pauseSel = "title", false, 1, 1, 1
+local mode, pauseOpen, menuSel, shopSel, pauseSel, levelSel = "title", false, 1, 1, 1, 1
 -- Musique : 0 = ambiance vent (exploration), 1 = morceau de boss ; fondu 0,5 s (GDD 12.2)
 local music, musicF, musicTarget = {}, 0, 0
 local MUS_VOL = 0.55
@@ -601,6 +601,7 @@ local function open_choice()
         pool[i], pool[j] = pool[j], pool[i]
     end
     sfx.levelup:play()
+    levelSel = 1
     levelup = { opts = { pool[1], pool[2], pool[3] } }
 end
 
@@ -628,12 +629,21 @@ local function gain_xp(n)
     end
 end
 
+local pad = nil -- manette en cache (love.joystickadded/removed + love.load)
+function love.joystickadded(j) pad = j end
+function love.joystickremoved(j) if pad == j then pad = nil end end
+
 local function move_dir()
     if testInput then
         return testInput[1], testInput[2]
     end
     local dx = (love.keyboard.isDown("d", "right") and 1 or 0) - (love.keyboard.isDown("a", "q", "left") and 1 or 0)
     local dy = (love.keyboard.isDown("s", "down") and 1 or 0) - (love.keyboard.isDown("w", "z", "up") and 1 or 0)
+    if pad then
+        local jx, jy = pad:getAxes(1), pad:getAxes(2)
+        if math.abs(jx) > 0.25 then dx = dx + jx end
+        if math.abs(jy) > 0.25 then dy = dy + jy end
+    end
     return dx, dy
 end
 
@@ -1827,6 +1837,7 @@ end
 function love.load(args) -- args: command-line arguments after the game folder
     parse_args(args)
     love.graphics.setDefaultFilter("nearest", "nearest")
+    for _, j in ipairs(love.joystick.getJoysticks()) do pad = j end
     sprites = require("src.sprites").load()
     itemTag = {}
     for _, it in ipairs(di.items) do
@@ -1949,7 +1960,31 @@ function love.keypressed(key)
     end
 end
 
-local view -- écran -> canvas, mis à jour au draw pour cliquer dans l'UI
+-- manette : boutons mappes vers les memes actions que le clavier (via love.keypressed)
+function love.joystickpressed(_, button)
+    if levelup then
+        if button == 11 or button == 13 then
+            levelSel = levelSel + (button == 13 and 1 or -1)
+            if levelSel < 1 then levelSel = 3 elseif levelSel > 3 then levelSel = 1 end
+        elseif button == 1 then
+            pick_upgrade(levelSel)
+        end
+        return
+    end
+    local key
+    if mode ~= "play" or pauseOpen then
+        key = ({ [11] = "up", [13] = "down", [1] = "space", [2] = "escape", [8] = "escape" })[button]
+    elseif invOpen then
+        key = ({ [1] = "i", [2] = "i" })[button]
+    elseif dead or victory then
+        key = ({ [1] = "r", [2] = "t", [8] = "t" })[button]
+    else
+        key = ({ [1] = "space", [2] = "i", [3] = "e", [8] = "escape" })[button]
+    end
+    if key then love.keypressed(key) end
+end
+
+local view -- écran -> canvas, mis à jour au draw
 
 function love.update(dt)
     if check.frames == check.count then
@@ -2083,6 +2118,7 @@ local function draw_menu()
             "E: NOVA (FIRST BOSS DROP)",
             "I / TAB: INVENTORY",
             "ESC: PAUSE",
+            "PAD: DPAD SELECT, A CONFIRM, B BACK",
             "",
             "KILLS DROP XP ORBS AND SOULS.",
             "HEARTS RESTORE 5 HP.",
@@ -2393,10 +2429,10 @@ local function draw_room()
         love.graphics.setColor(1, 1, 1)
         love.graphics.printf("LEVEL " .. player.level .. " - CHOOSE", 0, 100, W, "center")
         for i, o in ipairs(levelup.opts) do
-            love.graphics.printf(("%d) %s"):format(i, o.label), 80, 148 + i * 28, W - 160, "center")
+            love.graphics.printf(("%s%d) %s"):format(i == levelSel and "> " or "  ", i, o.label), 80, 148 + i * 28, W - 160, "center")
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("1-3", 0, 264, W, "center")
+        love.graphics.printf("1-3 / PAD: DPAD+A", 0, 264, W, "center")
     end
 
     if loreT < loreDur then
