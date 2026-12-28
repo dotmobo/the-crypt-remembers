@@ -2451,22 +2451,30 @@ local function draw_menu()
         love.graphics.setFont(panelFont)
         love.graphics.setColor(0.8, 0.8, 0.85)
         local lines = {
-            "MOVE: WASD / ARROWS / ZQSD",
-            "SPACE: DASH",
-            "E: NOVA (FIRST BOSS DROP)",
-            "I / TAB: INVENTORY",
-            "ESC: PAUSE",
-            "PAD: DPAD SELECT, A CONFIRM, B BACK",
-            "",
+            { "MOVE: WASD / ZQSD / ARROWS", "LEFT STICK" },
+            { "DASH: SPACE", "A" },
+            { "NOVA: E", "X" },
+            { "INVENTORY: I / TAB", "B" },
+            { "PAUSE: ESC", "START" },
+            { "CONFIRM: SPACE / ENTER", "A" },
+            { "BACK: ESC", "B" },
+        }
+        love.graphics.setColor(0.55, 0.55, 0.62)
+        love.graphics.printf("KEYBOARD", 8, 60, 300, "left")
+        love.graphics.printf("GAMEPAD", 332, 60, 300, "left")
+        love.graphics.setColor(0.8, 0.8, 0.85)
+        for i, l in ipairs(lines) do
+            love.graphics.printf(l[1], 8, 76 + (i - 1) * 16, 300, "left")
+            love.graphics.printf(l[2], 332, 76 + (i - 1) * 16, 300, "left")
+        end
+        local tips = {
             "KILLS DROP XP ORBS AND SOULS.",
             "HEARTS RESTORE 5 HP.",
-            "REACH FLOOR 3 AND KILL THE BOSS.",
+            "CLEAR THE CRYPT, THEN DESCEND INTO HELL.",
             "SOULS BUY PERMANENT UPGRADES.",
         }
-        for i, s in ipairs(lines) do
-            if s ~= "" then
-                love.graphics.printf(s, 0, 76 + (i - 1) * 16, W, "center")
-            end
+        for i, s in ipairs(tips) do
+            love.graphics.printf(s, 0, 208 + (i - 1) * 16, W, "center")
         end
         love.graphics.setColor(0.4, 0.4, 0.46)
         love.graphics.printf("ESC: BACK", 0, 320, W, "center")
@@ -2794,11 +2802,6 @@ local function draw_room()
         love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
         local mx, my = map_pos(rm)
         love.graphics.rectangle("fill", mx, my, 8, 8)
-    end
-    if time < 8 and not invOpen then
-        love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("ZQSD/WASD: move", 8, H - 90, 624, "center")
-        love.graphics.printf("SPACE: dash | E: nova | I: items", 8, H - 68, 624, "center")
     end
 
     if levelup then
