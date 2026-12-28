@@ -21,7 +21,7 @@ local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles, afterimages
 -- dead/victory/invOpen/pauseOpen/levelup : mutuellement exclusifs par construction (guards de keypressed et de step)
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
-local inferno, infernoScore = false, 0
+local inferno, infernoScore, infZone = false, 0, 0
 
 local usingPad = false -- dernier peripherique d'entree utilise : les indices affichent ses touches
 local function hint(kb, pad)
@@ -345,18 +345,59 @@ local function enter_room(r)
                 end
                 enemies[#enemies + 1] = mk_enemy(x, y, typ)
             end
-            if inferno then
-                -- mode ENFER : un boss de plus dans chaque salle de combat (cycle par étage)
-                enemies[#enemies + 1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
-            end
         elseif r.type == "boss" then
             enemies[1] = mk_boss(r.w / 2, r.h / 2, boss_kind(floor))
             enemies[2] = mk_enemy(r.w - 20, 20)
             enemies[3] = mk_enemy(20, r.h - 20)
         end
     end
-    if #enemies == 0 then
+    if #enemies == 0 and not inferno then
         r.cleared = true
+    end
+end
+
+-- Stats d'une zone d'enfer : hp/dégâts/vitesse mis à l'échelle par zone.
+local function scale_inferno(e, z)
+    e.hp = e.hp * (1 + (z - 1) * 0.15)
+    e.dmg = (e.dmg or 1) * (1 + (z - 1) * 0.1)
+    e.speed = (e.speed or 1) * (1 + (z - 1) * 0.03)
+end
+
+-- Vague d'une zone d'enfer : pack de toutes espèces + boss selon le palier
+-- (4-7 : 1 boss, 8-11 : 2, 12 : 3), tout spawné en même temps à l'entrée de zone.
+local function spawn_inferno_zone(z)
+    local r = cur
+    local zx, zy = (z - 1) % r.zcols, math.floor((z - 1) / r.zcols)
+    local x0, y0 = zx * r.zw, zy * r.zh
+    local nboss = z >= 12 and 3 or (z >= 8 and 2 or (z >= 4 and 1 or 0))
+    local npack = math.min(24, 6 + z * 2)
+    local types = { "base", "runner", "tank", "spitter", "charger", "splitter" }
+    for k = 1, npack do
+        local typ = types[((k * 7 + z * 3) % #types) + 1]
+        local x, y = x0 + r.zw / 2, y0 + r.zh / 2
+        for _ = 1, 12 do
+            x = love.math.random(x0 + 16, x0 + r.zw - 16)
+            y = love.math.random(y0 + 16, y0 + r.zh - 16)
+            if (x - player.x) ^ 2 + (y - player.y) ^ 2 > 6400 then
+                break
+            end
+        end
+        local e = mk_enemy(x, y, typ)
+        scale_inferno(e, z)
+        enemies[#enemies + 1] = e
+    end
+    for b = 1, nboss do
+        local x, y = x0 + r.zw / 2, y0 + r.zh / 2
+        for _ = 1, 12 do
+            x = love.math.random(x0 + 40, x0 + r.zw - 40)
+            y = love.math.random(y0 + 40, y0 + r.zh - 40)
+            if (x - player.x) ^ 2 + (y - player.y) ^ 2 > 14400 then
+                break
+            end
+        end
+        local e = mk_boss(x, y, boss_kind(z + b - 1))
+        scale_inferno(e, z)
+        enemies[#enemies + 1] = e
     end
 end
 
@@ -378,14 +419,40 @@ local function go_room(dname)
 end
 
 local function new_floor()
-    rooms = gen.genFloor(floor, seed + floor)
+    rooms = inferno and gen.genInferno(seed) or gen.genFloor(floor, seed + floor)
     rmap = {}
     for _, r in ipairs(rooms) do
         rmap[r.gx .. "," .. r.gy] = r
     end
     cur = rooms[1]
     enter_room(cur)
-    player.x, player.y = cur.w / 2, cur.h / 2
+    if inferno then
+        -- départ en zone 1 ; sol pre-rendu en canvas (carte immense, tuiles mélangées par zone)
+        player.x, player.y = cur.zw / 2, cur.zh / 2
+        local c = love.graphics.newCanvas(cur.w, cur.h)
+        love.graphics.setCanvas(c)
+        love.graphics.setColor(1, 1, 1)
+        local SUFS = { "", "2", "3" }
+        for ty = 0, cur.h / 16 - 1 do
+            for tx = 0, cur.w / 16 - 1 do
+                local z = math.floor(tx / cur.zw) + math.floor(ty / cur.zh) * cur.zcols + 1
+                local suf = SUFS[(z - 1) % 3 + 1]
+                local h = (tx * 2654435761 + ty * 40503) % 100
+                local fimg = sprites["floor_a" .. suf]
+                if h < 10 then
+                    fimg = sprites["floor_c" .. suf]
+                elseif h < 40 then
+                    fimg = sprites["floor_b" .. suf]
+                end
+                local fs = 16 / fimg:getWidth()
+                love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
+            end
+        end
+        love.graphics.setCanvas()
+        cur.floorCanvas = c
+    else
+        player.x, player.y = cur.w / 2, cur.h / 2
+    end
 end
 
 -- seul écrivain des stats du joueur : base + niveau + améliorations + objets + synergies.
@@ -608,6 +675,7 @@ local function reset()
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
     runKills, endHandled, justCleared = 0, false, false
     infernoScore = 0
+    infZone = 0
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     -- pause -> titre -> nouveau run : la musique laissée en pause par le menu reste morte sinon
@@ -616,7 +684,9 @@ local function reset()
         music.boss:play()
     end
     new_floor()
-    set_lore(LORE.F01, 5)
+    if not inferno then
+        set_lore(LORE.F01, 5)
+    end
 end
 
 local function start_run()
@@ -1302,6 +1372,36 @@ local function step(dt)
 
     move_player(dt, r)
 
+    -- ENFER : la zone du joueur déclenche sa vague ; tuer tous les monstres
+    -- des douze zones finit le mode (victoire), pas de portes ni d'étages
+    if inferno and r.type == "inferno" and not dead and not victory then
+        local zx = math.min(r.zcols, math.max(1, math.floor(player.x / r.zw) + 1))
+        local zy = math.min(r.zrows, math.max(1, math.floor(player.y / r.zh) + 1))
+        local z = (zy - 1) * r.zcols + zx
+        if z ~= infZone then
+            infZone = z
+            if not r.zspawn[z] then
+                r.zspawn[z] = true
+                spawn_inferno_zone(z)
+            end
+        end
+        local bossAlive = false
+        for _, e in ipairs(enemies) do
+            if e.boss then
+                bossAlive = true
+                break
+            end
+        end
+        musicTarget = bossAlive and 1 or 0
+        local entered = 0
+        for _ in pairs(r.zspawn) do
+            entered = entered + 1
+        end
+        if entered == r.zcols * r.zrows and #enemies == 0 then
+            victory = true
+        end
+    end
+
     -- open door touched while pushing into it -> next room
     if r.cleared then
         local dx, dy = move_dir()
@@ -1336,7 +1436,7 @@ local function step(dt)
     step_enemies(dt, r)
 
     -- room cleared -> doors open, boss room opens the exit
-    if #enemies == 0 and not r.cleared then
+    if #enemies == 0 and not r.cleared and not inferno then
         r.cleared = true
         if r.type == "boss" then
             r.exit = { x = r.w / 2, y = r.h / 2 }
@@ -1368,7 +1468,7 @@ local function step(dt)
 
     -- floor exit
     if r.exit and dist2(player, r.exit) < 64 then
-        if inferno or floor < MAXFLOOR then
+        if floor < MAXFLOOR then
             floor = floor + 1
             new_floor()
         else
@@ -1379,7 +1479,7 @@ local function step(dt)
     if (dead or victory) and not endHandled then
         endHandled = true
         meta.souls = meta.souls + run_souls()
-        if victory and not meta.cleared then
+        if victory and not inferno and not meta.cleared then
             meta.cleared = true -- première victoire : débloque les rangs méta à jamais
             justCleared = true
         end
@@ -1886,27 +1986,57 @@ local function selftest()
     inferno = false
     infernoScore = 0
     meta.best = 0
-    -- mode ENFER : chaque salle de combat spawn un boss de plus ; un boss tué rapporte 50
-    local fr = { type = "fight", w = 240, h = 240, count = 2, columns = {}, gx = 0, gy = 0, doors = {} }
+    -- mode ENFER : carte unique de 12 zones ; la vague se spawn à l'entrée de zone,
+    -- les boss montent par palier, tout tuer finit le mode sans toucher à la méta
+    meta.cleared = false -- la victoire d'enfer ne doit pas débloquer la méta
+    meta.best = 0
     inferno = true
     infernoScore = 0
-    enter_room(fr)
+    reset()
+    assert(#rooms == 1 and rooms[1].type == "inferno", "inferno map should be one continuous room")
+    assert(rooms[1].w == 1152 and rooms[1].h == 432, "inferno map size")
+    step(STEP) -- zone 1 spawnée dès le départ
     local nboss = 0
     for _, e in ipairs(enemies) do
         if e.boss then
             nboss = nboss + 1
         end
     end
-    assert(nboss == 1, "inferno fight room missing boss")
+    assert(nboss == 0 and #enemies > 0, "zone 1 should spawn a pack without boss")
+    player.x, player.y = cur.zw * 3 + cur.zw / 2, cur.zh * 2 + cur.zh / 2
+    step(STEP)
+    nboss = 0
+    for _, e in ipairs(enemies) do
+        if e.boss then
+            nboss = nboss + 1
+        end
+    end
+    assert(nboss == 3, "zone 12 should spawn 3 bosses")
+    local sc = infernoScore
     for j = #enemies, 1, -1 do
         if enemies[j].boss then
             kill_enemy(j)
             break
         end
     end
-    assert(infernoScore == 50, "boss kill should score 50 in inferno")
+    assert(infernoScore == sc + 50, "boss kill should score 50 in inferno")
+    for i = #enemies, 1, -1 do
+        enemies[i] = nil -- vidage direct : les splitters se reproduisent, le score est déjà asserté
+    end
+    for z = 1, 12 do
+        cur.zspawn[z] = true
+    end
+    freezeT = 0 -- l'hitstop des kills ferait sortir le step avant le bloc zone
+    step(STEP)
+    assert(victory, "killing every monster should end inferno")
+    assert(meta.best == infernoScore and infernoScore > 0, "inferno victory should bank the record")
+    assert(not meta.cleared, "inferno victory must not unlock campaign meta")
     inferno = false
     infernoScore = 0
+    victory = false
+    endHandled = false
+    meta.best = 0
+    reset() -- les sections suivantes jouent sur une carte campagne
     assert(meta.souls > 0, "no souls banked")
     meta.upg.vit = 2
     love.filesystem.write("metatest.json", "souls=" .. meta.souls .. "\nupg=" .. meta_upg_str() .. "\n")
@@ -1966,6 +2096,7 @@ local function selftest()
     assert(inferno, "transformed button should launch inferno")
     meta.cleared = false
     inferno = false
+    reset() -- la run transformée laissait la carte d'enfer ; la suite joue en campagne
     -- manette : le dpad déplace la sélection des menus, START (7) met en pause en jeu
     mode = "title"
     menuSel = 1
@@ -2189,16 +2320,12 @@ local function debug_scenes()
         mode, shopSel = "shop", 1
     end
     if check.infernoshot then
-        -- ENFER : salle de combat avec son boss + score affiché au HUD
+        -- ENFER : zone 12 (3 boss + meute), score et restants au HUD
         inferno = true
+        reset() -- reset après le flag : pas de lore de campagne dans la capture
         infernoScore = 1234
-        for _, r in ipairs(rooms) do
-            if r.type == "fight" then
-                enter_room(r)
-                player.x, player.y = r.w / 2, r.h - 24
-                break
-            end
-        end
+        set_lore("", 0) -- efface l'inscription de campagne posée par le premier reset
+        player.x, player.y = cur.zw * 3 + cur.zw / 2, cur.zh * 2 + cur.zh / 2
     end
     if check.invshot then
         for _, id in ipairs({
@@ -2642,7 +2769,14 @@ local function draw_room()
         return
     end
     local r = cur
-    local ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
+    local ox, oy
+    if inferno then
+        -- carte immense : la caméra suit le joueur, bornée aux bords de la carte
+        ox = math.max(W - r.w * 2, math.min(0, W / 2 - player.x * 2))
+        oy = math.max(H - r.h * 2, math.min(0, H / 2 - player.y * 2))
+    else
+        ox, oy = math.floor((W - r.w * 2) / 2), math.floor((H - r.h * 2) / 2)
+    end
     love.graphics.push()
     local k = shakeT / shakeDur
     love.graphics.translate(
@@ -2660,19 +2794,45 @@ local function draw_room()
     end
     love.graphics.rectangle("fill", 0, 0, r.w, r.h)
     love.graphics.setColor(1, 1, 1)
-    local suf = floor == 2 and "2" or (floor == 3 and "3" or "")
-    for ty = 0, r.h / 16 - 1 do
-        for tx = 0, r.w / 16 - 1 do
-            -- hash multiplicatif deterministe : ~60% lisse, 30% variante, 10% fissure (pas de damier)
-            local h = (tx * 2654435761 + ty * 40503 + r.gx * 97 + r.gy * 131) % 100
-            local fimg = sprites["floor_a" .. suf]
-            if h < 10 then
-                fimg = sprites["floor_c" .. suf]
-            elseif h < 40 then
-                fimg = sprites["floor_b" .. suf]
+    if inferno and r.floorCanvas then
+        -- sol ENFER pre-rendu en canvas une fois par run (carte immense)
+        love.graphics.draw(r.floorCanvas, 0, 0)
+    else
+        local suf = floor == 2 and "2" or (floor == 3 and "3" or "")
+        for ty = 0, r.h / 16 - 1 do
+            for tx = 0, r.w / 16 - 1 do
+                -- hash multiplicatif deterministe : ~60% lisse, 30% variante, 10% fissure (pas de damier)
+                local h = (tx * 2654435761 + ty * 40503 + r.gx * 97 + r.gy * 131) % 100
+                local fimg = sprites["floor_a" .. suf]
+                if h < 10 then
+                    fimg = sprites["floor_c" .. suf]
+                elseif h < 40 then
+                    fimg = sprites["floor_b" .. suf]
+                end
+                local fs = 16 / fimg:getWidth()
+                love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
             end
-            local fs = 16 / fimg:getWidth()
-            love.graphics.draw(fimg, tx * 16, ty * 16, 0, fs, fs)
+        end
+    end
+    -- teinte par zone : le mélange des décors se lit d'un coup d'œil
+    if inferno then
+        local pals = {
+            { 0.35, 0.10, 0.10 },
+            { 0.16, 0.10, 0.30 },
+            { 0.10, 0.22, 0.14 },
+            { 0.30, 0.16, 0.08 },
+            { 0.22, 0.08, 0.16 },
+        }
+        for z = 1, r.zcols * r.zrows do
+            local p = pals[(z - 1) % #pals + 1]
+            love.graphics.setColor(p[1], p[2], p[3], 0.35)
+            love.graphics.rectangle(
+                "fill",
+                (z - 1) % r.zcols * r.zw,
+                math.floor((z - 1) / r.zcols) * r.zh,
+                r.zw,
+                r.zh
+            )
         end
     end
     -- ombre de contact le long des murs interieurs : profondeur immediate (coins plus fonces par superposition)
@@ -2774,17 +2934,17 @@ local function draw_room()
     local ctint = ({ [1] = { 1.0, 0.97, 1.06 }, [2] = { 0.97, 1.02, 1.08 }, [3] = { 1.08, 0.97, 0.95 } })[floor]
     local drawlist = {}
     for _, c in ipairs(r.columns) do
-        drawlist[#drawlist + 1] = { y = c.y, c = c }
+        drawlist[#drawlist + 1] = { y = c.y, x = c.x, c = c }
     end
     for _, e in ipairs(enemies) do
-        drawlist[#drawlist + 1] = { y = e.y, e = e }
+        drawlist[#drawlist + 1] = { y = e.y, x = e.x, e = e }
     end
-    drawlist[#drawlist + 1] = { y = player.y }
+    drawlist[#drawlist + 1] = { y = player.y, x = player.x }
     table.sort(drawlist, function(a, b)
         if a.y ~= b.y then
             return a.y < b.y
         end
-        return a.c ~= nil
+        return a.x < b.x -- ordre total : deux entités à pied égal ne doivent pas inverser le comparateur
     end)
     for _, d in ipairs(drawlist) do
         if d.c then
@@ -2856,9 +3016,10 @@ local function draw_room()
         ix = ix + 12
     end
     local hud = inferno
-            and ("Lv %d  Floor %d  %d:%02d"):format(
+            and ("Lv %d  Zone %d/%d  %d:%02d"):format(
                 player.level,
-                floor,
+                infZone,
+                cur.zcols * cur.zrows,
                 math.floor(time / 60),
                 math.floor(time % 60)
             )
@@ -2884,15 +3045,18 @@ local function draw_room()
     love.graphics.setColor(0.85, 0.7, 0.25)
     love.graphics.rectangle("fill", 220, 336, 200 * math.max(0, math.min(1, player.xp / player.xpNext)), 8)
     if inferno then
-        -- score ENFER en bas à gauche : la rangée du haut est pleine (souls + HUD + minimap)
+        -- score + restants en bas à gauche : la rangée du haut est pleine (souls + HUD)
         love.graphics.setColor(0.95, 0.85, 0.55)
         love.graphics.print("SCORE " .. infernoScore, 12, 334)
-    end
-    -- minimap: current room white, visited grey, unknown dark
-    for _, rm in ipairs(rooms) do
-        love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
-        local mx, my = map_pos(rm)
-        love.graphics.rectangle("fill", mx, my, 8, 8)
+        love.graphics.setColor(0.75, 0.55, 0.5)
+        love.graphics.print("RESTANTS " .. #enemies, 12, 346)
+    else
+        -- minimap: current room white, visited grey, unknown dark
+        for _, rm in ipairs(rooms) do
+            love.graphics.setColor(1, 1, 1, rm == cur and 1 or (rm.entered and 0.45 or 0.18))
+            local mx, my = map_pos(rm)
+            love.graphics.rectangle("fill", mx, my, 8, 8)
+        end
     end
 
     if levelup then
@@ -2992,15 +3156,14 @@ local function draw_room()
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(0.9, 0.9, 0.9)
-        love.graphics.printf(dead and "YOU DIED" or "VICTORY", 0, H / 2 - 30, W, "center")
+        love.graphics.printf(dead and "YOU DIED" or (inferno and "HELL CLEARED" or "VICTORY"), 0, H / 2 - 30, W, "center")
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
         love.graphics.printf(
-            ("Survived %d:%02d  -  Level %d  -  Floor %d%s"):format(
+            ("Survived %d:%02d  -  Level %d  -  %s"):format(
                 math.floor(time / 60),
                 math.floor(time % 60),
                 player.level,
-                floor,
-                inferno and ("  SCORE " .. infernoScore) or ("/" .. MAXFLOOR)
+                inferno and ("HELL SCORE " .. infernoScore) or ("Floor " .. floor .. "/" .. MAXFLOOR)
             ),
             0,
             H / 2 - 6,

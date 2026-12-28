@@ -183,6 +183,59 @@ function M.genFloor(floor, seed)
     return rooms
 end
 
+-- Mode ENFER : une seule carte continue, 12 zones en grille 4x3 sans portes ;
+-- des seuils de colonnes (avec ouvertures) dessinent les zones entre elles.
+function M.genInferno(seed)
+    local rng = love.math.newRandomGenerator(seed)
+    local ZW, ZH, ZC, ZR = 288, 144, 4, 3
+    local r = {
+        gx = 0,
+        gy = 0,
+        type = "inferno",
+        w = ZW * ZC,
+        h = ZH * ZR,
+        zw = ZW,
+        zh = ZH,
+        zcols = ZC,
+        zrows = ZR,
+        zspawn = {},
+        doors = {},
+        cleared = false,
+        entered = true,
+        spawned = true,
+        chest = false,
+        count = 0,
+        columns = {},
+    }
+    -- seuils : chaque frontière interne porte une rangée de colonnes sur toute la
+    -- carte, ouvertures en 1re et 3e position pour laisser passer le joueur
+    for c = 1, ZC - 1 do
+        for k = 1, 5 do
+            if k ~= 1 and k ~= 3 then
+                r.columns[#r.columns + 1] = { x = c * ZW, y = (k - 0.5) / 5 * (ZR * ZH) }
+            end
+        end
+    end
+    for z = 1, ZR - 1 do
+        for k = 1, 5 do
+            if k ~= 1 and k ~= 3 then
+                r.columns[#r.columns + 1] = { x = (k - 0.5) / 5 * (ZC * ZW), y = z * ZH }
+            end
+        end
+    end
+    -- une colonne éparsse par zone au hasard, pour le jeu d'ombre et la trajectoire
+    for z = 1, ZC * ZR do
+        if rng:random(2) == 1 then
+            local a, b = rng:random(2), rng:random(2)
+            r.columns[#r.columns + 1] = {
+                x = ((z - 1) % ZC) * ZW + ZW * (a == 1 and 0.3 or 0.7),
+                y = math.floor((z - 1) / ZC) * ZH + ZH * (b == 1 and 0.3 or 0.7),
+            }
+        end
+    end
+    return { r }
+end
+
 -- BFS depuis la salle de départ : renvoie les salles atteignables (test de connexion).
 function M.reachable(rooms)
     local byKey = {}
