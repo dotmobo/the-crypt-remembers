@@ -185,10 +185,17 @@ return {
             lore = "Ember taken from an unmarked grave. The grave was marked later.",
         },
         {
-            id = "nova_core",
+            id = "dash_core",
             tags = {},
             mods = {},
             bossDrop = true, -- drop garanti du 1er boss (étage 1) ; exclu du pool aléatoire
+            lore = "A hinge the crypt never oiled. It still knows every door it ever opened.",
+        },
+        {
+            id = "nova_core",
+            tags = {},
+            mods = {},
+            bossDrop = true, -- drop garanti du 2e boss (étage 2) ; exclu du pool aléatoire
             lore = "A star the crypt swallowed. It beats still, and remembers how to unmake.",
         },
     },

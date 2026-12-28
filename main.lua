@@ -384,7 +384,7 @@ local function recalc_stats()
             u.apply(player, r)
         end
     end
-    player.nova = player.items.nova_core or false -- nova vient du drop du 1er boss, plus du niveau
+    player.nova = player.items.nova_core or false -- nova vient du coffre du 2e boss, plus du niveau
     for _, id in ipairs(player.upgrades) do
         for _, u in ipairs(UPGRADES) do
             if u.id == id then
@@ -667,7 +667,7 @@ local function kill_enemy(j)
         -- mort du boss : un coffre apparaît à sa place (boss3 = Acolyte : nova_core garanti)
         cur.chest = true
         cur.chestBoss = true
-        cur.chestId = e.boss3 and "nova_core" or nil
+        cur.chestId = e.boss3 and "dash_core" or (e.boss2 and "nova_core" or nil)
         cur.chestPos = { x = e.x, y = e.y }
     end
     if e.typ == "splitter" then
@@ -700,7 +700,8 @@ end
 local function open_choice()
     local pool = {}
     for _, u in ipairs(UPGRADES) do
-        if u.id ~= "nova" or player.nova then
+        -- les amelios d'une ability ne sortent pas si l'ability est verrouillee
+        if (u.id ~= "nova" or player.nova) and (u.id ~= "dash" or player.items.dash_core) then
             pool[#pool + 1] = u
         end
     end
@@ -766,7 +767,7 @@ local function move_dir()
 end
 
 local function do_dash()
-    if dead or levelup or victory or player.dashCd > 0 then
+    if dead or levelup or victory or player.dashCd > 0 or not player.items.dash_core then
         return
     end
     local dx, dy = move_dir()
@@ -1396,9 +1397,16 @@ local function selftest()
     player.x, player.y = orbs[1].x, orbs[1].y
     step(STEP)
     assert(player.level == 2 and levelup and #levelup.opts == 3, "level 2 did not open a choice")
+    -- dash et nova verrouilles : leurs amelios ne doivent pas sortir au choix
+    for _, o in ipairs(levelup.opts) do
+        assert(o.id ~= "dash" and o.id ~= "nova", "locked ability upgrade leaked into the choice")
+    end
     pick_upgrade(1)
     assert(levelup == nil and pending == 0, "choice did not close")
-    -- dash grants i-frames and moves the player
+    -- dash verrouille jusqu'a dash_core, puis accorde i-frames et deplacement
+    do_dash()
+    assert(player.dashT == 0, "dash triggered while locked")
+    give_item("dash_core")
     player.dashCd = 0
     do_dash()
     assert(player.invuln > 0 and player.dashT > 0, "dash did not trigger")
@@ -1416,7 +1424,7 @@ local function selftest()
     end
     assert(player.x == fx0 and player.y == fy0, "hit-stop did not freeze")
     assert(freezeT <= 0, "freeze not consumed")
-    -- nova n'est plus liée au niveau : coffre garanti du 1er boss (chestId nova_core)
+    -- nova n'est plus liée au niveau : coffre du 1er boss = dash_core, du 2e = nova_core
     while player.level < 3 do
         gain_xp(player.xpNext - player.xp)
         while levelup do
@@ -1426,7 +1434,7 @@ local function selftest()
     assert(not player.nova, "level 3 must not unlock nova anymore")
     enemies[1] = { x = player.x + 40, y = player.y, r = 10, boss = true, boss3 = true, hp = 1 }
     kill_enemy(1)
-    assert(cur.chest and cur.chestId == "nova_core", "first boss did not leave a nova chest")
+    assert(cur.chest and cur.chestId == "dash_core", "first boss did not leave a dash chest")
     give_item("nova_core")
     assert(player.nova, "nova_core item did not unlock nova")
     enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 3, speed = 0, dmg = 8 }
