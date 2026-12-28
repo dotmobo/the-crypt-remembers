@@ -2248,6 +2248,9 @@ local function draw_room()
     draw_orb(44, 316, 30, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
     local novaFrac = player.nova and (player.novaCd > 0 and (1 - player.novaCd / player.novaCdMax) or 1) or 0
     draw_orb(596, 316, 30, novaFrac, 0.2, 0.35, 0.8, not player.nova)
+    -- orbe dash a cote de nova : plein = pret, or = etincelles du dash (P_SPARK)
+    local dashFrac = player.dashCd > 0 and (1 - player.dashCd / player.dashCdMax) or 1
+    draw_orb(528, 316, 30, dashFrac, 1, 0.85, 0.5, false)
     love.graphics.setColor(0.1, 0.1, 0.12)
     love.graphics.rectangle("fill", 218, 334, 204, 12)
     love.graphics.setColor(0.85, 0.7, 0.25)
@@ -2258,20 +2261,8 @@ local function draw_room()
         local mx, my = map_pos(rm)
         love.graphics.rectangle("fill", mx, my, 8, 8)
     end
-    if not invOpen then
-        love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf(
-            ("Dash %s | Nova %s"):format(
-                player.dashCd <= 0 and "OK" or ("%.1f"):format(player.dashCd),
-                player.nova and (player.novaCd <= 0 and "OK" or ("%.1f"):format(player.novaCd)) or "lv3"
-            ),
-            8,
-            H - 46,
-            624,
-            "center"
-        )
-    end
     if time < 8 and not invOpen then
+        love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf("ZQSD/WASD: move", 8, H - 90, 624, "center")
         love.graphics.printf("SPACE: dash | E: nova | I: items", 8, H - 68, 624, "center")
     end
