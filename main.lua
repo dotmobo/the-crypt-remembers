@@ -799,7 +799,7 @@ local function move_dir()
     local dx = (love.keyboard.isDown("d", "right") and 1 or 0) - (love.keyboard.isDown("a", "q", "left") and 1 or 0)
     local dy = (love.keyboard.isDown("s", "down") and 1 or 0) - (love.keyboard.isDown("w", "z", "up") and 1 or 0)
     if pad then
-        local jx, jy = pad:getAxes(1), pad:getAxes(2)
+        local jx, jy = pad:getAxes() -- getAxes renvoie tous les axes d'un coup ; l'index en argument est ignoré
         if math.abs(jx) > 0.25 then
             dx = dx + jx
         end
@@ -1925,6 +1925,18 @@ local function selftest()
     assert(inferno, "transformed button should launch inferno")
     meta.cleared = false
     inferno = false
+    -- manette : le dpad déplace la sélection des menus, START (7) met en pause en jeu
+    mode = "title"
+    menuSel = 1
+    love.joystickpressed(nil, 13)
+    assert(menuSel == 2, "pad dpad down should move menu selection")
+    love.joystickpressed(nil, 12)
+    assert(menuSel == 1, "pad dpad up should move menu selection")
+    mode = "play"
+    love.joystickpressed(nil, 7)
+    assert(pauseOpen, "pad start should pause a run")
+    love.joystickpressed(nil, 7)
+    assert(not pauseOpen, "pad start should unpause a run")
     -- narratif : chaque objet a son lore ; la salle au trésor déclenche son inscription ;
     -- la ligne de fin de run (épitaphe ou révélation) est posée au dernier souffle
     for _, it in ipairs(ITEMS) do
@@ -2278,7 +2290,7 @@ end
 -- manette : boutons mappes vers les memes actions que le clavier (via love.keypressed)
 function love.joystickpressed(_, button)
     if levelup then
-        if button == 11 or button == 13 then
+        if button == 12 or button == 13 then
             levelSel = levelSel + (button == 13 and 1 or -1)
             if levelSel < 1 then
                 levelSel = 3
@@ -2292,13 +2304,13 @@ function love.joystickpressed(_, button)
     end
     local key
     if mode ~= "play" or pauseOpen then
-        key = ({ [11] = "up", [13] = "down", [1] = "space", [2] = "escape", [8] = "escape" })[button]
+        key = ({ [12] = "up", [13] = "down", [1] = "space", [2] = "escape", [7] = "escape" })[button]
     elseif invOpen then
         key = ({ [1] = "i", [2] = "i" })[button]
     elseif dead or victory then
-        key = ({ [1] = "r", [2] = "t", [8] = "t" })[button]
+        key = ({ [1] = "r", [2] = "t", [7] = "t" })[button]
     else
-        key = ({ [1] = "space", [2] = "i", [3] = "e", [8] = "escape" })[button]
+        key = ({ [1] = "space", [2] = "i", [3] = "e", [7] = "escape" })[button]
     end
     if key then
         love.keypressed(key)
