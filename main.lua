@@ -3293,7 +3293,12 @@ local function draw_room()
         )
     love.graphics.printf(hud, 0, 8, W - 12, "right")
     love.graphics.setColor(0.85, 0.75, 0.95)
-    love.graphics.print("Souls " .. meta.souls, 12, 12)
+    -- la reco du run est visible à côté du portefeuille ; masquée à zéro et en fin
+    -- de run (là où meta.souls a déjà été versé)
+    love.graphics.print(
+        "Souls " .. meta.souls .. ((dead or victory or run_souls() == 0) and "" or (" +" .. run_souls())),
+        12, 12
+    )
     draw_orb(44, 316, 30, player.hp / player.maxhp, 0.72, 0.1, 0.16, false)
     local novaFrac = player.nova and (player.novaCd > 0 and (1 - player.novaCd / player.novaCdMax) or 1) or 0
     draw_orb(596, 316, 30, novaFrac, 0.2, 0.35, 0.8, not player.nova)
