@@ -19,6 +19,7 @@ local testInput -- selftest only: fake held direction, so doors can be walked th
 local canvas
 local rooms, rmap, cur, floor, seed
 local player, bullets, enemies, orbs, drops, ebullets, sprites, sfx, panelFont, fontMain, itemTag, particles
+-- dead/victory/invOpen/pauseOpen/levelup : mutuellement exclusifs par construction (guards de keypressed et de step)
 local time, dead, pending, levelup, victory, runKills, endHandled, invOpen
 
 local UPGRADES = {
@@ -1242,6 +1243,11 @@ local function selftest()
     assert(not invOpen, "key i did not close the panel")
     step(STEP)
     assert(time > t0, "game did not resume after closing the panel")
+    -- l'inventaire ne s'ouvre pas par-dessus l'écran de mort
+    dead = true
+    love.keypressed("i")
+    assert(not invOpen, "inventory opened over the death screen")
+    dead = false
     -- orbe de soin : le ramassage rend 5 PV
     for i = #enemies, 1, -1 do
         enemies[i] = nil
@@ -1803,7 +1809,9 @@ function love.keypressed(key)
         return
     end
     if key == "i" or key == "tab" then
-        invOpen = true
+        if not dead and not victory then
+            invOpen = true
+        end
         return
     end
     if key == "space" then
