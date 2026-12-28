@@ -2504,14 +2504,9 @@ local function draw_menu()
                 love.graphics.setColor(hell and 0.62 or 0.55, hell and 0.45 or 0.55, hell and 0.45 or 0.62)
             end
             local label = TITLE_ITEMS[i]
-            if i == 1 then
+            if i == 1 and meta.cleared then
                 -- le bouton se transforme après la première victoire
-                if meta.cleared then
-                    label = "DESCEND INTO HELL"
-                end
-                if meta.best > 0 then
-                    label = label .. "  BEST " .. meta.best
-                end
+                label = "DESCEND INTO HELL"
             end
             love.graphics.printf(
                 i == menuSel and ("> " .. label .. " <") or ("   " .. label .. "   "),
@@ -2523,7 +2518,13 @@ local function draw_menu()
         end
         love.graphics.setFont(panelFont)
         love.graphics.setColor(hell and 0.75 or 0.6, hell and 0.4 or 0.6, hell and 0.38 or 0.7)
-        love.graphics.printf("SOULS " .. meta.souls, 0, 316, W, "center")
+        love.graphics.printf(
+            "SOULS " .. meta.souls .. (meta.best > 0 and ("   BEST " .. meta.best) or ""),
+            0,
+            316,
+            W,
+            "center"
+        )
         love.graphics.setColor(0.4, 0.4, 0.46)
         love.graphics.printf(hint("W/S: SELECT   SPACE: CONFIRM   ESC: QUIT", "DPAD: SELECT   A: CONFIRM   START: QUIT"), 0, 336, W, "center")
         love.graphics.setFont(fontMain)
