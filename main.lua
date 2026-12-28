@@ -453,7 +453,14 @@ local function give_item(id)
     player.itemList[#player.itemList + 1] = id
     for _, it in ipairs(ITEMS) do
         if it.id == id and it.lore then
-            set_lore(it.lore, 4)
+            local txt = it.lore
+            -- les deux abilities sont annoncees en tete de banniere au ramassage
+            if id == "dash_core" then
+                txt = "DASH UNLOCKED — SPACE. " .. txt
+            elseif id == "nova_core" then
+                txt = "NOVA UNLOCKED — E. " .. txt
+            end
+            set_lore(txt, 4)
             break
         end
     end
@@ -1407,6 +1414,7 @@ local function selftest()
     do_dash()
     assert(player.dashT == 0, "dash triggered while locked")
     give_item("dash_core")
+    assert(loreText:find("DASH UNLOCKED", 1, true), "dash unlock not announced")
     player.dashCd = 0
     do_dash()
     assert(player.invuln > 0 and player.dashT > 0, "dash did not trigger")
@@ -1437,6 +1445,7 @@ local function selftest()
     assert(cur.chest and cur.chestId == "dash_core", "first boss did not leave a dash chest")
     give_item("nova_core")
     assert(player.nova, "nova_core item did not unlock nova")
+    assert(loreText:find("NOVA UNLOCKED", 1, true), "nova unlock not announced")
     enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 3, speed = 0, dmg = 8 }
     player.novaCd = 0
     do_nova()
