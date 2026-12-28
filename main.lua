@@ -670,6 +670,13 @@ local function reset()
         upgrades = {},
         tags = {},
     }
+    if inferno then
+        -- en enfer : dash et nova donnés d'emblée (zones à boss multiples, pas de drop à chercher)
+        player.items.dash_core = true
+        player.items.nova_core = true
+        player.itemList[#player.itemList + 1] = "dash_core"
+        player.itemList[#player.itemList + 1] = "nova_core"
+    end
     recalc_stats()
     player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
@@ -1995,6 +2002,7 @@ local function selftest()
     reset()
     assert(#rooms == 1 and rooms[1].type == "inferno", "inferno map should be one continuous room")
     assert(rooms[1].w == 1152 and rooms[1].h == 432, "inferno map size")
+    assert(player.items.dash_core and player.items.nova_core, "inferno should start with dash and nova")
     step(STEP) -- zone 1 spawnée dès le départ
     local nboss = 0
     for _, e in ipairs(enemies) do
