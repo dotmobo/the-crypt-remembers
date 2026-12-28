@@ -3065,14 +3065,10 @@ local function draw_room()
         love.graphics.draw(sprites["drop_" .. (itemTag[id] or "armor")], ix, 36, 0, 0.5, 0.5)
         ix = ix + 12
     end
+    -- en enfer : ni Lv ni Zone affichés (le mode n'a pas d'étages ni de progression
+    -- visible) ; seule la durée du run compte, le reste est en bas à gauche
     local hud = inferno
-            and ("Lv %d  Zone %d/%d  %d:%02d"):format(
-                player.level,
-                infZone,
-                cur.zcols * cur.zrows,
-                math.floor(time / 60),
-                math.floor(time % 60)
-            )
+            and ("%d:%02d"):format(math.floor(time / 60), math.floor(time % 60))
             or ("Lv %d  Floor %d/%d  %d:%02d"):format(
                 player.level,
                 floor,
@@ -3211,13 +3207,21 @@ local function draw_room()
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf(dead and "YOU DIED" or (inferno and "HELL CLEARED" or "VICTORY"), 0, H / 2 - 30, W, "center")
         love.graphics.printf("+" .. run_souls() .. " souls", 0, H / 2 + 10, W, "center")
+        -- en enfer : pas de niveau affiché, le score fait foi
         love.graphics.printf(
-            ("Survived %d:%02d  -  Level %d  -  %s"):format(
-                math.floor(time / 60),
-                math.floor(time % 60),
-                player.level,
-                inferno and ("HELL SCORE " .. infernoScore) or ("Floor " .. floor .. "/" .. MAXFLOOR)
-            ),
+            inferno
+                and ("Survived %d:%02d  -  HELL SCORE %d"):format(
+                    math.floor(time / 60),
+                    math.floor(time % 60),
+                    infernoScore
+                )
+                or ("Survived %d:%02d  -  Level %d  -  Floor %d/%d"):format(
+                    math.floor(time / 60),
+                    math.floor(time % 60),
+                    player.level,
+                    floor,
+                    MAXFLOOR
+                ),
             0,
             H / 2 - 6,
             W,
