@@ -365,7 +365,7 @@ local function recalc_stats()
     player.dashCdMax = BASE.dashCdMax
     player.novaCdMax = BASE.novaCdMax
     player.burnMult, player.dashIgnite, player.armorMult = 1, false, 1
-    player.novaBurn, player.thorns, player.wraith = false, false, false
+    player.novaBurn, player.thorns, player.wraith, player.kiln = false, false, false, false
     for _, u in ipairs(META_UPG) do
         for r = 1, meta.upg[u.id] or 0 do
             u.apply(player, r)
@@ -421,6 +421,11 @@ local function recalc_stats()
                 player.wraith = true
             elseif s.id == "spiked_ward" then
                 player.thorns = true
+            elseif s.id == "kiln" then
+                player.kiln = true
+            elseif s.id == "crypt_remembers" then
+                player.dmg = player.dmg + 3
+                player.maxhp = player.maxhp + 20
             end
         end
     end
@@ -628,6 +633,13 @@ local function kill_enemy(j)
     runKills = runKills + 1
     sfx.kill:play()
     orbs[#orbs + 1] = { x = e.x, y = e.y }
+    if player.kiln then
+        for _, o in ipairs(enemies) do
+            if o ~= e and dist2(o, e) < 900 then
+                o.burn = 3
+            end
+        end
+    end
     puff(e.x, e.y, 12, P_BLOOD, 80, 0.45)
     puff(e.x, e.y, 5, P_BLOODD, 60, 0.5)
     if e.boss then
@@ -635,9 +647,12 @@ local function kill_enemy(j)
         musicTarget = 0
     end -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
-    if e.boss3 then
-        drops[#drops + 1] = { x = e.x, y = e.y, id = "nova_core" }
-    end -- boss3 = Acolyte, boss de l'étage 1 : drop garanti de nova (sa salle porte la seule sortie)
+    if e.boss then
+        -- mort du boss : un coffre apparaît à sa place (boss3 = Acolyte : nova_core garanti)
+        cur.chest = true
+        cur.chestId = e.boss3 and "nova_core" or nil
+        cur.chestPos = { x = e.x, y = e.y }
+    end
     if e.typ == "splitter" then
         for k = 1, 2 do
             local m = mk_enemy(e.x + (k * 8 - 12), e.y, "base")
@@ -645,12 +660,7 @@ local function kill_enemy(j)
             enemies[#enemies + 1] = m
         end
     end
-    if love.math.random(100) <= 8 then
-        local id = random_item()
-        if id then
-            drops[#drops + 1] = { x = e.x, y = e.y, id = id }
-        end
-    end
+    -- les items ne viennent plus des monstres : coffres seulement (trésor + coffre de boss)
     if love.math.random(100) <= 7 then
         orbs[#orbs + 1] = { x = e.x, y = e.y, heal = true }
     end
@@ -1850,6 +1860,22 @@ local function selftest()
     assert(player.dashIgnite and math.abs(player.burnMult - b0 * 1.5) < 1e-9, "ignition rank 1")
     meta.upg.ign = 0
     recalc_stats()
+    -- synergies hybride et finale : kiln propage le burn a la mort, crypt_remembers en bonus de stats
+    -- items choisis sans mods dmg/maxhp pour que le delta soit exact
+    local fid, aid, sid = "blaze_totem", "bone_idol", "wraith_silk"
+    player.itemList = { fid, fid, aid }
+    recalc_stats()
+    assert(player.kiln, "kiln synergy not triggered")
+    enemies = { mk_enemy(0, 0, "base"), mk_enemy(10, 0, "base") }
+    local e2 = enemies[2]
+    kill_enemy(1)
+    assert((e2.burn or 0) > 0, "kiln did not spread burn")
+    player.itemList = { fid, fid, fid, aid, aid, aid, sid, sid, sid }
+    local d1, h1 = player.dmg, player.maxhp
+    recalc_stats()
+    assert(player.dmg == d1 + 3 and player.maxhp == h1 + 20, "crypt_remembers not applied")
+    player.itemList = {}
+    recalc_stats()
     print("SELFTEST OK")
     reset()
 end
@@ -2630,6 +2656,7 @@ local function draw_room()
         end
         love.graphics.setColor(1, 1, 1)
         love.graphics.printf("SYNERGIES", 0, 208, 320, "center")
+        local sstep = #SYNERGIES <= 6 and 20 or 16
         for si, s in ipairs(SYNERGIES) do
             local ok = true
             for tag, n in pairs(s.need) do
@@ -2650,7 +2677,7 @@ local function draw_room()
             love.graphics.print(
                 (ok and "+ " or "- ") .. s.id .. " (" .. table.concat(need, ", ") .. ")",
                 40,
-                228 + (si - 1) * 20
+                228 + (si - 1) * sstep
             )
         end
         -- STATS : lecture seule des stats derivees (recalc_stats est le seul écrivain)
@@ -2668,7 +2695,7 @@ local function draw_room()
             love.graphics.print(s, 340, 228 + (i - 1) * 20)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("I / tab: close", 0, 336, W, "center")
+        love.graphics.printf("I / tab: close", 0, 350, W, "center")
         love.graphics.setFont(fontMain)
     end
 

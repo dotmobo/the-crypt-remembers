@@ -200,5 +200,8 @@ return {
         { id = "ember_storm", need = { fire = 3 }, desc = "Nova applies burn" },
         { id = "wraith_step", need = { spectral = 3 }, desc = "Dash cooldown -20%" },
         { id = "spiked_ward", need = { armor = 3 }, desc = "Contact damage reflects" },
+        -- synergy hybride (deux tags) et finale (trois tags)
+        { id = "kiln", need = { fire = 2, armor = 1 }, desc = "Kills spread burn" },
+        { id = "crypt_remembers", need = { fire = 3, armor = 3, spectral = 3 }, desc = "+3 damage and +20 max HP" },
     },
 }
