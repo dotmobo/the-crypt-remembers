@@ -1000,7 +1000,17 @@ local function pad_menu_nav(dt)
         return
     end
     padNavT = padNavT - dt
-    local _, jy = pad:getAxes()
+    local jx, jy = pad:getAxes()
+    if levelup then
+        -- sur les cartes de level-up, l'axe horizontal du stick choisit gauche/droite, comme le dpad
+        if math.abs(jx) <= 0.5 then
+            padNavT = 0
+        elseif padNavT <= 0 then
+            padNavT = 0.3
+            love.keypressed(jx < 0 and "left" or "right")
+        end
+        return
+    end
     if math.abs(jy) <= 0.5 then
         padNavT = 0
     elseif padNavT <= 0 then
@@ -1705,6 +1715,22 @@ local function selftest()
     for _, o in ipairs(levelup.opts) do
         assert(o.id ~= "dash" and o.id ~= "nova", "locked ability upgrade leaked into the choice")
     end
+    -- gauche/droite (fleches clavier, dpad, stick) déplacent la sélection entre les cartes
+    mode = "play" -- sans ça un --selftest nu restait en mode title et avalait les touches
+    love.keypressed("left")
+    assert(levelSel == 3, "left should wrap selection to card 3")
+    love.joystickpressed(nil, 15)
+    assert(levelSel == 1, "pad right should move the selection")
+    pad = {
+        getAxes = function()
+            return -1, 0
+        end,
+    }
+    padNavT = 0
+    pad_menu_nav(0.016)
+    assert(levelSel == 3, "stick left should move the selection")
+    pad = nil
+    padNavT = 0 -- sinon le cooldown résiduel avalerait le premier pas du test stick du titre
     pick_upgrade(1)
     assert(levelup == nil and pending == 0, "choice did not close")
     -- dash verrouille jusqu'a dash_core, puis accorde i-frames et deplacement
@@ -2630,6 +2656,10 @@ function love.keypressed(key, scancode)
             pick_upgrade(2)
         elseif key == "3" then
             pick_upgrade(3)
+        elseif key == "left" then
+            levelSel = levelSel == 1 and 3 or levelSel - 1
+        elseif key == "right" then
+            levelSel = levelSel % 3 + 1
         end
         return
     end
@@ -2665,8 +2695,8 @@ end
 function love.joystickpressed(_, button)
     usingPad = true
     if levelup then
-        if button == 12 or button == 13 then
-            levelSel = levelSel + (button == 13 and 1 or -1)
+        if button == 14 or button == 15 then
+            levelSel = levelSel + (button == 15 and 1 or -1)
             if levelSel < 1 then
                 levelSel = 3
             elseif levelSel > 3 then
@@ -3239,7 +3269,7 @@ local function draw_room()
             love.graphics.rectangle("fill", cx + 48, cy + 62, cw - 96, 3)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("1-3 / PAD: DPAD+A", 0, 252, W, "center")
+        love.graphics.printf("1-3 / ARROWS / PAD: LEFT-RIGHT + A", 0, 252, W, "center")
         love.graphics.setFont(fontMain)
     end
 
