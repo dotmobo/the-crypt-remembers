@@ -1,5 +1,6 @@
--- src/audio.lua : SFX et musique synthétisés au chargement (aucun fichier audio, GDD 12).
--- Boucles de musique sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée.
+-- src/audio.lua : SFX synthétisés au chargement ; musique = fichiers CC0 de assets/audio/ s'ils existent,
+-- sinon synthèse (boucles sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée).
+-- Pour changer la musique : remplacer assets/audio/explore.ogg ou boss.ogg (voir assets/audio/CREDITS.md).
 local M = {}
 
 function M.build()
@@ -65,49 +66,60 @@ function M.build()
         src:setLooping(true)
         return src
     end
+    -- Fichier CC0 prioritaire sur la synthèse ; repli automatique si absent ou illisible.
+    local function music_file(name)
+        local ok, src = pcall(love.audio.newSource, "assets/audio/" .. name .. ".ogg", "stream")
+        if not ok then
+            return nil
+        end
+        src:setLooping(true)
+        return src
+    end
     local music = {}
-    music.explore = (function()
-        local y = 0 -- état du passe-bas un pôle
-        return synth_music(function(t)
-            local gust = (0.55 + 0.45 * math.sin(2 * math.pi * t / 8))
-                * (0.7 + 0.3 * math.sin(2 * math.pi * t / 4 + 1.3))
-            y = y + 0.12 * ((math.random() * 2 - 1) * gust - y)
-            local drone = math.sin(2 * math.pi * 55 * t) + 0.5 * math.sin(2 * math.pi * 82.5 * t)
-            return (y * 1.6 + drone * 0.25 * (0.8 + 0.2 * math.sin(2 * math.pi * t / 4))) * 0.16
-        end, 8)
-    end)()
+    music.explore = music_file("explore")
+        or (function()
+            local y = 0 -- état du passe-bas un pôle
+            return synth_music(function(t)
+                local gust = (0.55 + 0.45 * math.sin(2 * math.pi * t / 8))
+                    * (0.7 + 0.3 * math.sin(2 * math.pi * t / 4 + 1.3))
+                y = y + 0.12 * ((math.random() * 2 - 1) * gust - y)
+                local drone = math.sin(2 * math.pi * 55 * t) + 0.5 * math.sin(2 * math.pi * 82.5 * t)
+                return (y * 1.6 + drone * 0.25 * (0.8 + 0.2 * math.sin(2 * math.pi * t / 4))) * 0.16
+            end, 8)
+        end)()
     local BARPAT = {
         { { 0, 293.66 }, { 1.2, 349.23 } },
         { { 0, 440 }, { 1.2, 349.23 } },
         { { 0, 293.66 }, { 1.2, 220 } },
         { { 0, 349.23 }, { 1.2, 293.66 } },
     }
-    music.boss = synth_music(function(t)
-        local bar = math.floor(t / 2.4) % 4
-        local bt = t - bar * 2.4
-        local v = 0
-        for _, k0 in ipairs({ 0, 1.2 }) do -- kick battement de coeur, temps 1 et 3
-            local tau = bt - k0
-            if tau >= 0 and tau < 0.3 then
-                v = v + math.sin(2 * math.pi * (100 * tau - 110 * tau * tau)) * math.exp(-12 * tau) * 0.5
+    music.boss = music_file("boss")
+        or synth_music(function(t)
+            local bar = math.floor(t / 2.4) % 4
+            local bt = t - bar * 2.4
+            local v = 0
+            for _, k0 in ipairs({ 0, 1.2 }) do -- kick battement de coeur, temps 1 et 3
+                local tau = bt - k0
+                if tau >= 0 and tau < 0.3 then
+                    v = v + math.sin(2 * math.pi * (100 * tau - 110 * tau * tau)) * math.exp(-12 * tau) * 0.5
+                end
             end
-        end
-        for _, nt in ipairs(BARPAT[bar + 1]) do -- arpège mineur rare, timbre cloche
-            local tau = bt - nt[1]
-            if tau >= 0 and tau < 1 then
-                v = v
-                    + (
-                            math.sin(2 * math.pi * nt[2] * tau) * math.exp(-5 * tau) * 0.5
-                            + math.sin(4 * math.pi * nt[2] * tau) * math.exp(-9 * tau) * 0.15
-                        )
-                        * 0.32
+            for _, nt in ipairs(BARPAT[bar + 1]) do -- arpège mineur rare, timbre cloche
+                local tau = bt - nt[1]
+                if tau >= 0 and tau < 1 then
+                    v = v
+                        + (
+                                math.sin(2 * math.pi * nt[2] * tau) * math.exp(-5 * tau) * 0.5
+                                + math.sin(4 * math.pi * nt[2] * tau) * math.exp(-9 * tau) * 0.15
+                            )
+                            * 0.32
+                end
             end
-        end
-        return v
-            + (math.sin(2 * math.pi * 73.42 * t) + 0.7 * math.sin(2 * math.pi * 110 * t))
-                * (0.8 + 0.2 * math.sin(2 * math.pi * t / 1.6))
-                * 0.1
-    end, 9.6)
+            return v
+                + (math.sin(2 * math.pi * 73.42 * t) + 0.7 * math.sin(2 * math.pi * 110 * t))
+                    * (0.8 + 0.2 * math.sin(2 * math.pi * t / 1.6))
+                    * 0.1
+        end, 9.6)
     return sfx, music
 end
 
