@@ -73,6 +73,16 @@ local UPGRADES = {
     },
 }
 
+-- couleur d'accent par amélioration : bordure et barre des cartes de choix
+local CHIP = {
+    dmg = { 0.9, 0.3, 0.25 },
+    spd = { 0.95, 0.8, 0.3 },
+    hp = { 0.4, 0.85, 0.45 },
+    move = { 0.4, 0.8, 0.9 },
+    dash = { 1, 0.85, 0.5 },
+    nova = { 0.5, 0.6, 1 },
+}
+
 -- stats de base du joueur ; toute autre valeur dérive de recalc_stats (phase 4b)
 local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2, novaCdMax = 5 }
 
@@ -947,7 +957,7 @@ local function open_choice()
     end
     sfx.levelup:play()
     levelSel = 1
-    levelup = { opts = { pool[1], pool[2], pool[3] } }
+    levelup = { opts = { pool[1], pool[2], pool[3] }, t0 = love.timer.getTime() }
 end
 
 local function pick_upgrade(i)
@@ -2410,6 +2420,8 @@ local function parse_args(args)
 
         elseif a == "--uishot" then
             check.uishot = args[i + 1]
+        elseif a == "--lvlshot" then
+            check.lvlshot = true
         end
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
@@ -2432,6 +2444,13 @@ local function debug_scenes()
                 meta.souls, meta.upg.vit = 500, 1
             end
         end
+    end
+    if check.lvlshot then
+        -- capture du choix de level-up : trois cartes, sélection sur la 2e
+        reset()
+        player.level = 7
+        levelup = { opts = { UPGRADES[1], UPGRADES[2], UPGRADES[3] }, t0 = love.timer.getTime() }
+        levelSel = 2
     end
     if check.selftest then
         selftest()
@@ -3188,18 +3207,39 @@ local function draw_room()
         love.graphics.setColor(0, 0, 0, 0.7)
         love.graphics.rectangle("fill", 0, 0, W, H)
         love.graphics.setColor(1, 1, 1)
-        love.graphics.printf("LEVEL " .. player.level .. " - CHOOSE", 0, 100, W, "center")
+        love.graphics.printf("LEVEL " .. player.level, 0, 76, W, "center")
+        love.graphics.setFont(panelFont)
+        love.graphics.setColor(1, 1, 1, 0.6)
+        love.graphics.printf("CHOOSE ONE", 0, 100, W, "center")
+        -- apparition : les cartes montent et se révèlent en 0.15 s
+        local a = math.min(1, (love.timer.getTime() - (levelup.t0 or 0)) / 0.15)
         for i, o in ipairs(levelup.opts) do
-            love.graphics.printf(
-                ("%s%d) %s"):format(i == levelSel and "> " or "  ", i, o.label),
-                80,
-                148 + i * 28,
-                W - 160,
-                "center"
-            )
+            local sel = i == levelSel
+            local cx = 28 + (i - 1) * 204
+            local cy = 128 - (sel and 6 or 0) + (1 - a) * 14
+            local cw, ch = 176, 96
+            if sel then
+                -- halo d'or qui respire sur la carte choisie
+                love.graphics.setColor(0.95, 0.85, 0.55, (0.16 + 0.07 * math.sin(love.timer.getTime() * 5)) * a)
+                love.graphics.rectangle("fill", cx - 6, cy - 6, cw + 12, ch + 12)
+            end
+            love.graphics.setColor(0.1, 0.08, 0.14, 0.92 * a)
+            love.graphics.rectangle("fill", cx, cy, cw, ch)
+            local c = CHIP[o.id] or CHIP.dmg
+            love.graphics.setColor(c[1], c[2], c[3], (sel and 1 or 0.45) * a)
+            love.graphics.rectangle("line", cx, cy, cw, ch)
+            love.graphics.setFont(fontMain)
+            love.graphics.setColor(0.95, 0.85, 0.55, a)
+            love.graphics.print(tostring(i), cx + 10, cy + 8)
+            love.graphics.setFont(panelFont)
+            love.graphics.setColor(1, 1, 1, a)
+            love.graphics.printf(o.label, cx, cy + 40, cw, "center")
+            love.graphics.setColor(c[1], c[2], c[3], 0.9 * a)
+            love.graphics.rectangle("fill", cx + 48, cy + 62, cw - 96, 3)
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("1-3 / PAD: DPAD+A", 0, 264, W, "center")
+        love.graphics.printf("1-3 / PAD: DPAD+A", 0, 252, W, "center")
+        love.graphics.setFont(fontMain)
     end
 
     if loreT < loreDur then
