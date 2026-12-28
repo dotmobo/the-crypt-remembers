@@ -1951,58 +1951,6 @@ end
 
 local view -- écran -> canvas, mis à jour au draw pour cliquer dans l'UI
 
-function love.mousepressed(_, y, button)
-    if button ~= 1 or not view then
-        return
-    end
-    local my = (y - view.y) / view.scale
-    if mode == "title" then
-        for i = 1, #TITLE_ITEMS do
-            if my >= 168 + (i - 1) * 30 - 10 and my <= 168 + (i - 1) * 30 + 10 then
-                menuSel = i
-                title_activate()
-                return
-            end
-        end
-        return
-    end
-    if mode == "help" then
-        mode = "title"
-        return
-    end
-    if mode == "shop" then
-        if my >= 288 and my <= 312 then
-            mode = "title"
-            return
-        end
-        for i = 1, #META_UPG do
-            if my >= 104 + (i - 1) * 52 - 14 and my <= 104 + (i - 1) * 52 + 22 then
-                shopSel = i
-                buy_meta(i)
-                return
-            end
-        end
-        return
-    end
-    if pauseOpen then
-        for i = 1, #PAUSE_ITEMS do
-            if my >= 152 + (i - 1) * 28 - 10 and my <= 152 + (i - 1) * 28 + 10 then
-                pauseSel = i
-                pause_activate()
-                return
-            end
-        end
-        return
-    end
-    if levelup then
-        for i = 1, 3 do
-            if my >= 148 + i * 28 - 14 and my <= 148 + i * 28 + 14 then
-                pick_upgrade(i)
-            end
-        end
-    end
-end
-
 function love.update(dt)
     if check.frames == check.count then
         print(
@@ -2147,7 +2095,7 @@ local function draw_menu()
             end
         end
         love.graphics.setColor(0.4, 0.4, 0.46)
-        love.graphics.printf("ESC OR CLICK: BACK", 0, 320, W, "center")
+        love.graphics.printf("ESC: BACK", 0, 320, W, "center")
         love.graphics.setFont(fontMain)
     else -- shop
         love.graphics.setColor(0.85, 0.75, 0.95)
@@ -2448,7 +2396,7 @@ local function draw_room()
             love.graphics.printf(("%d) %s"):format(i, o.label), 80, 148 + i * 28, W - 160, "center")
         end
         love.graphics.setColor(1, 1, 1, 0.55)
-        love.graphics.printf("1-3 or click", 0, 264, W, "center")
+        love.graphics.printf("1-3", 0, 264, W, "center")
     end
 
     if loreT < loreDur then
