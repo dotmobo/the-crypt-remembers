@@ -37,6 +37,7 @@ choix de level-up en 1-3 ou gauche/droite. Manette entièrement supportée.
 
 ## État et assets
 
-En développement, non publié. Licence du code à définir avant sortie. Assets :
+En développement, non publié. Code sous licence MIT (voir `LICENSE`). Assets sous
+leurs propres termes :
 crédits dans `assets/audio/CREDITS.md`, police sous SIL OFL
 (`assets/fonts/OFL-PressStart2P.txt`).
