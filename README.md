@@ -1,0 +1,42 @@
+# The Crypt Remembers
+
+Roguelite bullet-heaven dark fantasy, en LÖVE 11.5. On descend quatre étages d'une
+cathédrale-crypte : salles, trois boss, et au quatrième étage les trois à la fois.
+Chaque mort nourrit la méta : âmes, améliorations permanentes, déblocages accordés
+par les boss.
+
+## Lancer
+
+LÖVE 11.5 requis. Depuis la racine du dépôt :
+
+```
+love .
+```
+
+La sauve (`meta.json` + backup `meta.json.bak`) s'écrit dans le dossier de sauvegarde
+LÖVE de l'identité `game1-proto` (voir `conf.lua`).
+
+## Contrôles
+
+Listés en jeu (HOW TO PLAY) : déplacement WASD / ZQSD / flèches, dash ESPACE, nova E,
+choix de level-up en 1-3 ou gauche/droite. Manette entièrement supportée.
+
+## Tests et captures
+
+- `love . --selftest` — asserts des mécaniques critiques.
+- `love . --frames N --shot f.png` — run scripté et capture d'écran.
+- Autres hooks (`--uishot`, `--lvlshot`, `--bossshot`, `--soak [N]`, `--deep`, …) :
+  liste dans `docs/ARCHITECTURE.md`.
+
+## Structure
+
+`main.lua` (boucle, état, draw, sauve, hooks de debug), `src/` (gen, sprites, audio),
+`data/` (items, ennemis), `tools/` (bake des sheets en Python stdlib seul, et
+`stress_gen.lua`), `docs/` (ARCHITECTURE, DECISIONS, STORY) et `GAME_DESIGN.md`
+(vision initiale).
+
+## État et assets
+
+En développement, non publié. Licence du code à définir avant sortie. Assets :
+crédits dans `assets/audio/CREDITS.md`, police sous SIL OFL
+(`assets/fonts/OFL-PressStart2P.txt`).
