@@ -327,6 +327,10 @@ local function enter_room(r)
                 vx = 0,
                 vy = 0,
             }
+            -- le boss3 peut être dessiné avant son premier update : anim par défaut comme mk_enemy
+            if enemies[1].boss3 then
+                enemies[1].animImg, enemies[1].animQ = sprites.boss3_idle, sprites.boss3IdleQ[3]
+            end
             enemies[2] = mk_enemy(r.w - 20, 20)
             enemies[3] = mk_enemy(20, r.h - 20)
         end
@@ -1528,6 +1532,8 @@ local function selftest()
     enter_room(boss)
     player.x, player.y = boss.w / 2, boss.h / 2
     assert(#enemies == 3, "boss room did not spawn")
+    -- le tick de transition dessine avant le premier update : le boss doit avoir une anim au spawn
+    assert(enemies[1].animImg and enemies[1].animQ, "boss dessine avant son premier update sans anim")
     for _ = 1, 3 do
         kill_enemy(#enemies)
     end
