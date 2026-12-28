@@ -302,7 +302,7 @@ local function recalc_stats()
             u.apply(player)
         end
     end
-    player.nova = player.level >= 3
+    player.nova = player.items.nova_core or false -- nova vient du drop du 1er boss, plus du niveau
     for _, id in ipairs(player.upgrades) do
         for _, u in ipairs(UPGRADES) do
             if u.id == id then
@@ -374,7 +374,7 @@ end
 local function random_item()
     local pool = {}
     for _, it in ipairs(ITEMS) do
-        if not player.items[it.id] then
+        if not player.items[it.id] and not it.bossDrop then
             pool[#pool + 1] = it.id
         end
     end
@@ -528,6 +528,9 @@ local function kill_enemy(j)
         musicTarget = 0
     end -- shake réservé aux moments qui comptent : boss et touché joueur
     freezeT = e.boss and 0.1 or 0.07
+    if e.boss3 then
+        drops[#drops + 1] = { x = e.x, y = e.y, id = "nova_core" }
+    end -- boss3 = Acolyte, boss de l'étage 1 : drop garanti de nova (sa salle porte la seule sortie)
     if e.typ == "splitter" then
         for k = 1, 2 do
             local m = mk_enemy(e.x + (k * 8 - 12), e.y, "base")
@@ -1205,14 +1208,23 @@ local function selftest()
     end
     assert(player.x == fx0 and player.y == fy0, "hit-stop did not freeze")
     assert(freezeT <= 0, "freeze not consumed")
-    -- level 3 unlocks nova, which kills a nearby enemy
+    -- nova n'est plus liée au niveau : drop garanti du 1er boss (item ramassé)
     while player.level < 3 do
         gain_xp(player.xpNext - player.xp)
         while levelup do
             pick_upgrade(1)
         end
     end
-    assert(player.nova, "level 3 did not unlock nova")
+    assert(not player.nova, "level 3 must not unlock nova anymore")
+    enemies[1] = { x = player.x + 40, y = player.y, r = 10, boss = true, boss3 = true, hp = 1 }
+    kill_enemy(1)
+    local novaDrop = false
+    for _, d in ipairs(drops) do
+        novaDrop = novaDrop or d.id == "nova_core"
+    end
+    assert(novaDrop, "first boss did not drop nova_core")
+    give_item("nova_core")
+    assert(player.nova, "nova_core item did not unlock nova")
     enemies[1] = { x = player.x + 10, y = player.y, r = 5, hp = 3, speed = 0, dmg = 8 }
     player.novaCd = 0
     do_nova()
@@ -2016,7 +2028,7 @@ local function draw_menu()
         local lines = {
             "MOVE: WASD / ARROWS / ZQSD",
             "SPACE: DASH",
-            "E: NOVA (UNLOCKS AT LEVEL 3)",
+            "E: NOVA (FIRST BOSS DROP)",
             "I / TAB: INVENTORY",
             "ESC: PAUSE",
             "",
@@ -2306,7 +2318,8 @@ local function draw_room()
             end
             local name = (player.itemList[i]:gsub("_", " "):gsub("^%l", string.upper))
             love.graphics.setColor(0.85, 0.75, 0.95)
-            love.graphics.print(name .. " (" .. table.concat(it.tags, ", ") .. ")", 40 + col * 300, 68 + row * 20)
+            local itsTags = table.concat(it.tags, ", ")
+            love.graphics.print(name .. (itsTags ~= "" and " (" .. itsTags .. ")" or ""), 40 + col * 300, 68 + row * 20)
         end
         love.graphics.setColor(1, 1, 1)
         love.graphics.printf("SYNERGIES", 0, 208, W, "center")
