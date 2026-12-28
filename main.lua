@@ -3582,6 +3582,9 @@ local function draw_room()
     if pauseOpen then
         love.graphics.setColor(0, 0, 0, 0.6)
         love.graphics.rectangle("fill", 0, 0, W, H)
+        -- panneau : sinon le sprite joueur au centre traverse le texte du menu
+        love.graphics.setColor(0, 0, 0, 0.75)
+        love.graphics.rectangle("fill", 0, 96, W, 180)
         love.graphics.setColor(0.95, 0.85, 0.55)
         love.graphics.printf("PAUSED", 0, 108, W, "center")
         for i = 1, #PAUSE_ITEMS do
