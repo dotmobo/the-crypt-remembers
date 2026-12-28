@@ -583,8 +583,8 @@ local function meta_load()
                 sawBK = true
             end
             local ul = line:match("^unl=([dns]*)$")
-            for c in (ul or ""):gmatch("%a") do
-                meta.unl[c == "d" and "dash" or (c == "n" and "nova" or "shop")] = true
+            for ch in (ul or ""):gmatch("%a") do
+                meta.unl[ch == "d" and "dash" or (ch == "n" and "nova" or "shop")] = true
             end
             local a = line:match("^ach=([%w_,]*)$")
             -- %w ne contient pas le _ : découper sur les virgules, sinon les ids
@@ -2463,9 +2463,13 @@ local function debug_scenes()
         if uishot == "pause" then
             mode, pauseOpen = "play", true
         else
-            mode = (
-                { title = "title", help = "help", shop = "shop", options = "options", achievements = "achievements" }
-            )[uishot] or "shop"
+            mode = ({
+                title = "title",
+                help = "help",
+                shop = "shop",
+                options = "options",
+                achievements = "achievements",
+            })[uishot] or "shop"
             if mode == "shop" then
                 meta.souls, meta.upg.vit = 500, 1
             end
