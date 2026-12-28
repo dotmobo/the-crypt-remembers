@@ -72,7 +72,7 @@ local BASE = { speed = 110, maxhp = 50, dmg = 2, fireRate = 0.5, dashCdMax = 1.2
 
 -- Méta : monnaie (âmes) + améliorations permanentes achetées entre les runs.
 -- Les rangs sont appliqués par recalc_stats() aux stats de base (seul écrivain).
-local meta = { souls = 0, upg = {}, fullscreen = false }
+local meta = { souls = 0, upg = {}, fullscreen = false, cleared = false }
 local META_UPG = {
     {
         id = "vit",
@@ -194,6 +194,7 @@ local function set_lore(t, dur)
     loreText, loreT, loreDur = t, 0, dur
 end
 local endLine
+local justCleared = false
 local TITLE_ITEMS = { "START", "HOW TO PLAY", "UPGRADES", "OPTIONS", "QUIT" }
 local PAUSE_ITEMS = { "RESUME", "TITLE", "QUIT GAME" }
 
@@ -492,6 +493,10 @@ local function meta_load()
             if f then
                 meta.fullscreen = f == "1"
             end
+            local c = line:match("^cleared=(%d+)$")
+            if c then
+                meta.cleared = c == "1"
+            end
             local raw = line:match("^upg=([%d,]+)$")
             local u = {}
             for d in (raw or ""):gmatch("%d+") do
@@ -517,6 +522,8 @@ local function meta_save()
             .. meta_upg_str()
             .. "\nfullscreen="
             .. (meta.fullscreen and "1" or "0")
+            .. "\ncleared="
+            .. (meta.cleared and "1" or "0")
             .. "\n"
     )
 end
@@ -570,7 +577,7 @@ local function reset()
     recalc_stats()
     player.hp = player.maxhp
     time, dead, pending, levelup, victory = 0, false, 0, nil, false
-    runKills, endHandled = 0, false
+    runKills, endHandled, justCleared = 0, false, false
     invOpen, pauseOpen, musicTarget = false, false, 0
     shakeT, freezeT = 0, 0
     -- pause -> titre -> nouveau run : la musique laissée en pause par le menu reste morte sinon
@@ -591,7 +598,7 @@ local function buy_meta(i)
     local u = META_UPG[i]
     local r = meta.upg[u.id] or 0
     local c = u.base * (r + 1)
-    if r >= u.max or meta.souls < c then
+    if r >= u.max or not meta.cleared or meta.souls < c then
         return
     end
     meta.souls = meta.souls - c
@@ -1302,6 +1309,10 @@ local function step(dt)
     if (dead or victory) and not endHandled then
         endHandled = true
         meta.souls = meta.souls + run_souls()
+        if victory and not meta.cleared then
+            meta.cleared = true -- première victoire : débloque les rangs méta à jamais
+            justCleared = true
+        end
         meta_save()
         endLine = victory and LORE.F10 or EPITAPHS[love.math.random(#EPITAPHS)]
     end
@@ -1807,7 +1818,12 @@ local function selftest()
     assert(gotVit == 2, "meta upg roundtrip failed")
     meta.upg.vit = 0
     -- boutique : coûts escaladants, plafond de rang, application aux stats de base
+    -- gate : aucun achat tant que la méta n'est pas débloquée (première victoire)
+    meta.cleared = false
     meta.souls = 1000
+    buy_meta(1)
+    assert(meta.souls == 1000 and meta.upg.vit == 0, "buy_meta must be refused while locked")
+    meta.cleared = true
     buy_meta(1)
     assert(meta.upg.vit == 1 and meta.souls == 950, "buy vit rank 1 failed")
     buy_meta(1)
@@ -2357,6 +2373,10 @@ local function draw_menu()
         love.graphics.printf("UPGRADES", 0, 28, W, "center")
         love.graphics.setColor(0.9, 0.9, 0.9)
         love.graphics.printf("SOULS " .. meta.souls, 0, 56, W, "center")
+        if not meta.cleared then
+            love.graphics.setColor(0.95, 0.85, 0.55)
+            love.graphics.printf("WIN A RUN TO UNLOCK", 0, 72, W, "center")
+        end
         local cols = #META_UPG <= 6 and 1 or 2
         local rowsPer = math.ceil(#META_UPG / cols)
         local rstep = cols == 1 and (#META_UPG <= 3 and 52 or 34) or 52
@@ -2384,7 +2404,10 @@ local function draw_menu()
             )
             love.graphics.setFont(panelFont)
             love.graphics.printf(
-                u.desc .. "     " .. (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS"),
+                u.desc
+                    .. "     "
+                    .. ((not meta.cleared) and "LOCKED"
+                        or (r >= u.max and "MAXED" or "COST " .. (u.base * (r + 1)) .. " SOULS")),
                 x,
                 y + 20,
                 w,
@@ -2776,6 +2799,10 @@ local function draw_room()
         love.graphics.setColor(0.7, 0.65, 0.75)
         love.graphics.printf(endLine or "", 60, H / 2 + 48, W - 120, "center")
         love.graphics.setFont(fontMain)
+        if victory and justCleared then
+            love.graphics.setColor(0.95, 0.85, 0.55)
+            love.graphics.printf("UPGRADES UNLOCKED — VISIT THE UPGRADES MENU", 0, H / 2 + 66, W, "center")
+        end
     end
 
     if pauseOpen then
