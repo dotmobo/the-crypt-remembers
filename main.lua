@@ -540,24 +540,8 @@ local function boss_ai(e, r, dt)
     end
 end
 
-local function step(dt)
-    if freezeT > 0 then
-        freezeT = freezeT - dt
-        if freezeT < STEP then freezeT = 0 end
-        return
-    end
-    if dead or levelup or victory or invOpen or pauseOpen or mode ~= "play" then return end
-    if shakeT > 0 then shakeT = math.max(0, shakeT - dt) end
-    if loreT < loreDur then loreT = loreT + dt end
-    local r = cur
-    time = time + dt
-    player.fireCd = player.fireCd - dt
-    player.invuln = player.invuln - dt
-    player.dashCd = player.dashCd - dt
-    player.novaCd = player.novaCd - dt
-    player.novaFlash = player.novaFlash - dt
-
-    -- movement or dash
+-- movement or dash + animation state : dash > marche > idle, facing 8 directions par le mouvement
+local function move_player(dt, r)
     if player.dashT > 0 then
         player.dashT = player.dashT - dt
         player.x = math.max(player.r, math.min(r.w - player.r, player.x + player.dashVx * dt))
@@ -577,7 +561,6 @@ local function step(dt)
         end
     end
 
-    -- animation : dash > marche > idle ; facing 8 directions par le mouvement
     local mdx, mdy = move_dir()
     local astate = (player.dashT > 0) and "dash" or ((mdx ~= 0 or mdy ~= 0) and "walk" or "idle")
     if astate ~= player.animS then player.animS, player.animT = astate, 0 end
@@ -589,32 +572,10 @@ local function step(dt)
     player.animImg = astate == "idle" and sprites.player_idle or sprites.player_walk
     player.animQ = astate == "idle" and sprites.playerQ[player.dir + 1]
         or sprites.playerWalkQ[player.dir * 8 + af + 1]
+end
 
-    -- open door touched while pushing into it -> next room
-    if r.cleared then
-        local dx, dy = move_dir()
-        for dname in pairs(r.doors) do
-            local push = (dname == "w" and dx < 0) or (dname == "e" and dx > 0)
-                       or (dname == "n" and dy < 0) or (dname == "s" and dy > 0)
-            local px, py = gen.GAPOUT[dname](r)
-            if push and (player.x - px) ^ 2 + (player.y - py) ^ 2 < 110 then
-                go_room(dname)
-                return
-            end
-        end
-    end
-
-    -- auto-attack on nearest enemy in range
-    if player.fireCd <= 0 then
-        local target, best = nil, 100 * 100
-        for _, e in ipairs(enemies) do
-            local d = dist2(e, player)
-            if d < best then best, target = d, e end
-        end
-        if target then shoot_towards(target.x, target.y) end
-    end
-
-    -- bullets
+-- bullets joueur contre ennemis, puis bullets de boss/spitters contre le joueur
+local function step_bullets(dt, r)
     for i = #bullets, 1, -1 do
         local b = bullets[i]
         b.x, b.y = b.x + b.vx * dt, b.y + b.vy * dt
@@ -636,7 +597,6 @@ local function step(dt)
         if gone then table.remove(bullets, i) end
     end
 
-    -- boss bullets
     for i = #ebullets, 1, -1 do
         local b = ebullets[i]
         b.x, b.y = b.x + b.vx * dt, b.y + b.vy * dt
@@ -652,8 +612,10 @@ local function step(dt)
         end
         if gone then table.remove(ebullets, i) end
     end
+end
 
-    -- enemies burn, chase and touch
+-- animation, brulure, IA et contact des ennemis
+local function step_enemies(dt, r)
     for i = #enemies, 1, -1 do
         local e = enemies[i]
         -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
@@ -729,6 +691,86 @@ local function step(dt)
             end
         end
     end
+end
+
+-- duree de vie des particules, ramassage des orbes xp/heal et des drops
+local function step_pickups(dt)
+    for i = #particles, 1, -1 do
+        local p = particles[i]
+        p.life = p.life - dt
+        if p.life <= 0 then
+            table.remove(particles, i)
+        else
+            p.x = p.x + p.vx * dt
+            p.y = p.y + p.vy * dt
+            local f = 1 - 5 * dt
+            p.vx, p.vy = p.vx * f, p.vy * f
+        end
+    end
+
+    for i = #orbs, 1, -1 do
+        if dist2(orbs[i], player) < 20 * 20 then
+            local o = table.remove(orbs, i)
+            if o.heal then
+                player.hp = math.min(player.maxhp, player.hp + 5)
+                sfx.heal:play()
+            else
+                gain_xp(1)
+            end
+        end
+    end
+    for i = #drops, 1, -1 do
+        if dist2(drops[i], player) < 20 * 20 then
+            give_item(table.remove(drops, i).id)
+        end
+    end
+end
+
+local function step(dt)
+    if freezeT > 0 then
+        freezeT = freezeT - dt
+        if freezeT < STEP then freezeT = 0 end
+        return
+    end
+    if dead or levelup or victory or invOpen or pauseOpen or mode ~= "play" then return end
+    if shakeT > 0 then shakeT = math.max(0, shakeT - dt) end
+    if loreT < loreDur then loreT = loreT + dt end
+    local r = cur
+    time = time + dt
+    player.fireCd = player.fireCd - dt
+    player.invuln = player.invuln - dt
+    player.dashCd = player.dashCd - dt
+    player.novaCd = player.novaCd - dt
+    player.novaFlash = player.novaFlash - dt
+
+    move_player(dt, r)
+
+    -- open door touched while pushing into it -> next room
+    if r.cleared then
+        local dx, dy = move_dir()
+        for dname in pairs(r.doors) do
+            local push = (dname == "w" and dx < 0) or (dname == "e" and dx > 0)
+                       or (dname == "n" and dy < 0) or (dname == "s" and dy > 0)
+            local px, py = gen.GAPOUT[dname](r)
+            if push and (player.x - px) ^ 2 + (player.y - py) ^ 2 < 110 then
+                go_room(dname)
+                return
+            end
+        end
+    end
+
+    -- auto-attack on nearest enemy in range
+    if player.fireCd <= 0 then
+        local target, best = nil, 100 * 100
+        for _, e in ipairs(enemies) do
+            local d = dist2(e, player)
+            if d < best then best, target = d, e end
+        end
+        if target then shoot_towards(target.x, target.y) end
+    end
+
+    step_bullets(dt, r)
+    step_enemies(dt, r)
 
     -- room cleared -> doors open, boss room opens the exit
     if #enemies == 0 and not r.cleared then
@@ -753,36 +795,7 @@ local function step(dt)
         end
     end
 
-    for i = #particles, 1, -1 do
-        local p = particles[i]
-        p.life = p.life - dt
-        if p.life <= 0 then
-            table.remove(particles, i)
-        else
-            p.x = p.x + p.vx * dt
-            p.y = p.y + p.vy * dt
-            local f = 1 - 5 * dt
-            p.vx, p.vy = p.vx * f, p.vy * f
-        end
-    end
-
-    -- xp orbs and item drops
-    for i = #orbs, 1, -1 do
-        if dist2(orbs[i], player) < 20 * 20 then
-            local o = table.remove(orbs, i)
-            if o.heal then
-                player.hp = math.min(player.maxhp, player.hp + 5)
-                sfx.heal:play()
-            else
-                gain_xp(1)
-            end
-        end
-    end
-    for i = #drops, 1, -1 do
-        if dist2(drops[i], player) < 20 * 20 then
-            give_item(table.remove(drops, i).id)
-        end
-    end
+    step_pickups(dt)
 
     -- floor exit
     if r.exit and dist2(player, r.exit) < 64 then
@@ -804,6 +817,7 @@ local function selftest()
     assert(sprites.player_idle:getWidth() == 384 and sprites.player_idle:getHeight() == 48
         and sprites.player_walk:getWidth() == 3072, "player sheets 8 dirs idle + marche 8 frames")
     assert(sprites.enemy_base_idle:getWidth() == 384 and sprites.enemy_base_walk:getWidth() == 3072
+        and sprites.enemy_runner_idle:getWidth() == 384 and sprites.enemy_runner_walk:getWidth() == 3072
         and sprites.boss:getWidth() == 320
         and sprites.boss2:getWidth() == 320 and sprites.boss3:getWidth() == 320, "sheets ennemis 8 dirs + boss 5 frames")
     assert(sprites.wall2:getWidth() == 16 and sprites.wall3:getWidth() == 16
@@ -1159,7 +1173,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player_idle", "player_walk", "enemy_base_idle", "enemy_base_walk", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
+    for _, n in ipairs({ "player_idle", "player_walk", "enemy_base_idle", "enemy_base_walk", "enemy_runner_idle", "enemy_runner_walk", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
     "floor_a2", "floor_b2", "floor_c2", "wall2", "floor_a3", "floor_b3", "floor_c3", "wall3", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
@@ -1171,7 +1185,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     for i = 0, 63 do
         sprites.playerWalkQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
     end
-    for _, n in ipairs({ "enemy_base" }) do  -- étendre la liste à chaque export 8 directions
+    for _, n in ipairs({ "enemy_base", "enemy_runner" }) do  -- étendre la liste à chaque export 8 directions
         sprites[n .. "IdleQ"] = {}
         for i = 0, 7 do
             sprites[n .. "IdleQ"][i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_idle"]:getWidth(), 48)
@@ -1182,7 +1196,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
         end
     end
     sprites.q = {}
-    for _, n in ipairs({ "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
+    for _, n in ipairs({ "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
         local img = sprites[n]
         sprites.q[n] = {}
         local fw = img:getWidth() / 5
