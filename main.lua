@@ -170,8 +170,16 @@ local function mk_enemy(x, y, typ)
     if typ ~= "runner" then
         speed = math.min(70, st.speed + floor * 4)
     end
-    local m =
-        { x = x, y = y, r = st.r, hp = st.hp + floor, speed = speed, dmg = st.dmg, typ = typ or "base", mode = "chase" }
+    local m = {
+        x = x,
+        y = y,
+        r = st.r,
+        hp = st.hp + (floor - 1) * 3,
+        speed = speed,
+        dmg = st.dmg + (floor - 1) * 3,
+        typ = typ or "base",
+        mode = "chase",
+    }
     -- un ennemi peut être dessiné avant son premier update (enfants splitter) : anim par défaut
     local en = "enemy_" .. m.typ
     if sprites[en .. "_walk"] then
@@ -222,11 +230,11 @@ local function enter_room(r)
                     typ = "runner"
                 elseif k % 5 == 0 then
                     typ = "tank"
-                elseif k % 6 == 0 then
+                elseif k % 6 == 0 and floor >= 2 then
                     typ = "spitter"
-                elseif k % 7 == 0 then
+                elseif k % 7 == 0 and floor >= 2 then
                     typ = "charger"
-                elseif k % 8 == 0 then
+                elseif k % 8 == 0 and floor >= 3 then
                     typ = "splitter"
                 end
                 local x, y = 12, 12
@@ -630,8 +638,14 @@ local function gain_xp(n)
 end
 
 local pad = nil -- manette en cache (love.joystickadded/removed + love.load)
-function love.joystickadded(j) pad = j end
-function love.joystickremoved(j) if pad == j then pad = nil end end
+function love.joystickadded(j)
+    pad = j
+end
+function love.joystickremoved(j)
+    if pad == j then
+        pad = nil
+    end
+end
 
 local function move_dir()
     if testInput then
@@ -641,8 +655,12 @@ local function move_dir()
     local dy = (love.keyboard.isDown("s", "down") and 1 or 0) - (love.keyboard.isDown("w", "z", "up") and 1 or 0)
     if pad then
         local jx, jy = pad:getAxes(1), pad:getAxes(2)
-        if math.abs(jx) > 0.25 then dx = dx + jx end
-        if math.abs(jy) > 0.25 then dy = dy + jy end
+        if math.abs(jx) > 0.25 then
+            dx = dx + jx
+        end
+        if math.abs(jy) > 0.25 then
+            dy = dy + jy
+        end
     end
     return dx, dy
 end
@@ -697,7 +715,7 @@ local function do_nova()
     end
     for j = #enemies, 1, -1 do
         if dist2(enemies[j], player) < 45 * 45 then
-            enemies[j].hp = enemies[j].hp - 6
+            enemies[j].hp = enemies[j].hp - 3 * player.dmg
             if player.novaBurn then
                 enemies[j].burn = 3
             end
@@ -1730,6 +1748,15 @@ local function selftest()
     local _, northY = map_pos({ gx = 0, gy = -1 })
     assert(eastX > westX, "minimap east is not right")
     assert(southY > northY, "minimap south is not down")
+    -- etage 1 : aucun type lourd (spitter/charger/splitter gatés etages >= 2/3)
+    for _, rm in ipairs(rooms) do
+        if rm.type == "fight" then
+            enter_room(rm)
+            for _, e in ipairs(enemies) do
+                assert(e.typ ~= "spitter" and e.typ ~= "charger" and e.typ ~= "splitter", "type lourd en etage 1")
+            end
+        end
+    end
     print("SELFTEST OK")
     reset()
 end
@@ -1837,7 +1864,9 @@ end
 function love.load(args) -- args: command-line arguments after the game folder
     parse_args(args)
     love.graphics.setDefaultFilter("nearest", "nearest")
-    for _, j in ipairs(love.joystick.getJoysticks()) do pad = j end
+    for _, j in ipairs(love.joystick.getJoysticks()) do
+        pad = j
+    end
     sprites = require("src.sprites").load()
     itemTag = {}
     for _, it in ipairs(di.items) do
@@ -1965,7 +1994,11 @@ function love.joystickpressed(_, button)
     if levelup then
         if button == 11 or button == 13 then
             levelSel = levelSel + (button == 13 and 1 or -1)
-            if levelSel < 1 then levelSel = 3 elseif levelSel > 3 then levelSel = 1 end
+            if levelSel < 1 then
+                levelSel = 3
+            elseif levelSel > 3 then
+                levelSel = 1
+            end
         elseif button == 1 then
             pick_upgrade(levelSel)
         end
@@ -1981,10 +2014,10 @@ function love.joystickpressed(_, button)
     else
         key = ({ [1] = "space", [2] = "i", [3] = "e", [8] = "escape" })[button]
     end
-    if key then love.keypressed(key) end
+    if key then
+        love.keypressed(key)
+    end
 end
-
-local view -- écran -> canvas, mis à jour au draw
 
 function love.update(dt)
     if check.frames == check.count then
@@ -2071,7 +2104,6 @@ local function finish_draw()
     local visH = math.min(h, dh - wy)
     local s = math.max(1, math.min(w / W, visH / H))
     local ox, oy = math.floor((w - W * s) / 2), math.floor((visH - H * s) / 2)
-    view = { scale = s, y = oy }
     love.graphics.clear(0.04, 0.03, 0.05) -- bandes letterbox : pas de détritus dans la fenêtre
     love.graphics.setColor(1, 1, 1) -- le blit canvas->ecran hérite de la couleur courante : la dernière ligne HUD laisse alpha 0.55
     love.graphics.draw(canvas, ox, oy, 0, s, s)
@@ -2429,7 +2461,13 @@ local function draw_room()
         love.graphics.setColor(1, 1, 1)
         love.graphics.printf("LEVEL " .. player.level .. " - CHOOSE", 0, 100, W, "center")
         for i, o in ipairs(levelup.opts) do
-            love.graphics.printf(("%s%d) %s"):format(i == levelSel and "> " or "  ", i, o.label), 80, 148 + i * 28, W - 160, "center")
+            love.graphics.printf(
+                ("%s%d) %s"):format(i == levelSel and "> " or "  ", i, o.label),
+                80,
+                148 + i * 28,
+                W - 160,
+                "center"
+            )
         end
         love.graphics.setColor(1, 1, 1, 0.55)
         love.graphics.printf("1-3 / PAD: DPAD+A", 0, 264, W, "center")
