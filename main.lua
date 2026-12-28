@@ -1940,11 +1940,7 @@ function love.update(dt)
     check.count = check.count + 1
 end
 
-local function wall_seg(x, y, w, h, plain)
-    if plain then
-        love.graphics.rectangle("fill", x, y, w, h)
-        return
-    end
+local function wall_seg(x, y, w, h)
     local n = "wall" .. (floor == 2 and "2" or (floor == 3 and "3" or ""))
     -- quads demi-tuile (haut 32x16 / gauche 16x32) : une copie = 16x8 monde, pixel 1:1 dans la bande
     if h > w then
@@ -2169,15 +2165,34 @@ local function draw_room()
     else
         wall_seg(r.w, 0, 8, r.h)
     end
-    -- locked doors
+    -- portes verrouillees : herse (creux sombre, rails et barres rouges)
     if not r.cleared then
-        love.graphics.setColor(0.5, 0.15, 0.15)
         for dname in pairs(r.doors) do
             local px, py = gen.GAPOUT[dname](r)
-            if dname == "n" or dname == "s" then
-                wall_seg(px - half, py - 2, half * 2, 4, true)
+            local horiz = dname == "n" or dname == "s"
+            local x = horiz and px - half or px - 2
+            local y = horiz and py - 2 or py - half
+            local w = horiz and half * 2 or 4
+            local h = horiz and 4 or half * 2
+            love.graphics.setColor(0.14, 0.05, 0.07)
+            love.graphics.rectangle("fill", x, y, w, h)
+            love.graphics.setColor(0.58, 0.16, 0.18)
+            if horiz then
+                love.graphics.rectangle("fill", x, y, 2, h)
+                love.graphics.rectangle("fill", x + w - 2, y, 2, h)
+                love.graphics.rectangle("fill", x + 2, y, w - 4, 1)
+                love.graphics.rectangle("fill", x + 2, y + h - 1, w - 4, 1)
+                for bx = x + 4, x + w - 5, 3 do
+                    love.graphics.rectangle("fill", bx, y + 1, 1, h - 2)
+                end
             else
-                wall_seg(px - 2, py - half, 4, half * 2, true)
+                love.graphics.rectangle("fill", x, y, w, 2)
+                love.graphics.rectangle("fill", x, y + h - 2, w, 2)
+                love.graphics.rectangle("fill", x, y + 2, 1, h - 4)
+                love.graphics.rectangle("fill", x + w - 1, y + 2, 1, h - 4)
+                for by = y + 4, y + h - 5, 3 do
+                    love.graphics.rectangle("fill", x + 1, by, w - 2, 1)
+                end
             end
         end
     end
