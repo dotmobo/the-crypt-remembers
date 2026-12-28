@@ -559,11 +559,18 @@ local function random_item()
     return pool[love.math.random(#pool)]
 end
 
+-- Une sauve est intacte si elle va de souls= à la ligne items= sans coupure :
+-- une écriture interrompue perd la queue (déblocages, items), pas la tête.
+local function meta_intact(content)
+    return content ~= nil
+        and content:match("^souls=%d+\n") ~= nil
+        and content:match("\nitems=[%w_,]*\n$") ~= nil
+end
+
 -- meta-currency: souls banked at run end, persisted in save dir (meta déclaré près de BASE)
-local function meta_load()
+local function meta_parse(file)
     local sawBK = false
-    if love.filesystem.getInfo("meta.json") then
-        for line in love.filesystem.lines("meta.json") do
+    for line in love.filesystem.lines(file) do
             local v = line:match("^souls=(%d+)$")
             if v then
                 meta.souls = tonumber(v)
@@ -607,7 +614,6 @@ local function meta_load()
                 end
             end
         end
-    end
     if not sawBK and meta.cleared then
         meta.bossKills = 2 -- ancienne sauve : jeu déjà fini, on préserve les rangs ouverts
     end
@@ -632,6 +638,25 @@ local function meta_load()
     if meta.unl.shop and meta.bossKills >= 3 then
         unlock_ach("unl_shop")
     end
+    return sawBK
+end
+
+local function meta_load()
+    local content = love.filesystem.getInfo("meta.json") and love.filesystem.read("meta.json")
+    if meta_intact(content) then
+        meta_parse("meta.json")
+    else
+        -- sauve corrompue ou tronquée : on restaure la dernière sauve intacte en backup
+        local bak = love.filesystem.getInfo("meta.json.bak") and love.filesystem.read("meta.json.bak")
+        if meta_intact(bak) then
+            love.filesystem.write("meta.json", bak)
+            meta_parse("meta.json")
+            print("meta.json corrompue : restaurée depuis meta.json.bak")
+        elseif content then
+            -- ni l'une ni l'autre valides (ancienne sauve, fichier neuf) : parseur tolérant
+            meta_parse("meta.json")
+        end
+    end
 end
 -- ids en ordre de table : sauvegarde lisible et roundtrip déterministe
 local function meta_ids_str(tbl, list)
@@ -648,28 +673,32 @@ local function meta_save()
     if check.selftest or check.soak then
         return
     end
-    love.filesystem.write(
-        "meta.json",
-        "souls="
-            .. meta.souls
-            .. "\nupg="
-            .. meta_upg_str()
-            .. "\nfullscreen="
-            .. (meta.fullscreen and "1" or "0")
-            .. "\ncleared="
-            .. (meta.cleared and "1" or "0")
-            .. "\nbossKills="
-            .. meta.bossKills
-            .. "\nunl="
-            .. (meta.unl.dash and "d" or "")
-            .. (meta.unl.nova and "n" or "")
-            .. (meta.unl.shop and "s" or "")
-            .. "\nach="
-            .. meta_ids_str(meta.ach, ACHIEVEMENTS)
-            .. "\nitems="
-            .. meta_ids_str(meta.items, ITEMS)
-            .. "\n"
-    )
+    local data = "souls="
+        .. meta.souls
+        .. "\nupg="
+        .. meta_upg_str()
+        .. "\nfullscreen="
+        .. (meta.fullscreen and "1" or "0")
+        .. "\ncleared="
+        .. (meta.cleared and "1" or "0")
+        .. "\nbossKills="
+        .. meta.bossKills
+        .. "\nunl="
+        .. (meta.unl.dash and "d" or "")
+        .. (meta.unl.nova and "n" or "")
+        .. (meta.unl.shop and "s" or "")
+        .. "\nach="
+        .. meta_ids_str(meta.ach, ACHIEVEMENTS)
+        .. "\nitems="
+        .. meta_ids_str(meta.items, ITEMS)
+        .. "\n"
+    -- la dernière sauve intacte sert de backup : une écriture coupée en deux ne
+    -- laisse pas seulement une sauve tronquée
+    local prev = love.filesystem.getInfo("meta.json") and love.filesystem.read("meta.json")
+    if meta_intact(prev) then
+        love.filesystem.write("meta.json.bak", prev)
+    end
+    love.filesystem.write("meta.json", data)
 end
 
 unlock_ach = function(id)
@@ -1622,6 +1651,16 @@ local function selftest()
             step(STEP)
         end
     end -- consomme un hit-stop eventuel
+    -- intégrité de la sauve : troncature et corruption doivent être détectables
+    assert(not meta_intact(nil) and not meta_intact("garbage\n"), "meta_intact accepts garbage")
+    assert(
+        not meta_intact("souls=3\nupg=\nfullscreen=0\ncleared=0\nbossKills=1\nunl=d\nach=\nitems="),
+        "meta_intact accepts a truncated save"
+    )
+    assert(
+        meta_intact("souls=3\nupg=\nfullscreen=0\ncleared=0\nbossKills=1\nunl=d\nach=x\nitems=y\n"),
+        "meta_intact rejects a complete save"
+    )
     assert(
         sprites.player_idle:getWidth() == 384
             and sprites.player_idle:getHeight() == 48
