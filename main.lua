@@ -1256,7 +1256,8 @@ local function selftest()
     assert(
         sprites.orb_xp:getWidth() == 12
             and sprites.orb_heal:getWidth() == 12
-            and sprites.chest:getWidth() == 24
+            and sprites.chest:getWidth() == 48
+            and sprites.chest:getHeight() == 40
             and sprites.exit:getWidth() == 20,
         "sprites G2c chargés"
     )
@@ -2319,7 +2320,7 @@ local function draw_room()
     -- entities
     love.graphics.setColor(1, 1, 1)
     if r.chest then
-        love.graphics.draw(sprites.chest, r.w / 2 - 6, r.h / 2 - 5, 0, 0.5, 0.5)
+        love.graphics.draw(sprites.chest, r.w / 2 - 12, r.h / 2 - 10, 0, 0.5, 0.5)
     end
     if r.exit then
         love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5)
