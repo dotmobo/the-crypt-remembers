@@ -1356,8 +1356,8 @@ local function selftest()
     end
     assert(ncol > 0, "au moins une salle de combat avec colonnes")
     assert(
-        sprites.orb_xp:getWidth() == 12
-            and sprites.orb_heal:getWidth() == 12
+        sprites.orb_xp:getWidth() == 32
+            and sprites.orb_heal:getWidth() == 32
             and sprites.chest:getWidth() == 32
             and sprites.chest:getHeight() == 32
             and sprites["boss-chest"]:getWidth() == 32
@@ -2508,10 +2508,10 @@ local function draw_room()
         love.graphics.draw(sprites.exit, r.exit.x - 16, r.exit.y - 16)
     end
     for _, o in ipairs(orbs) do
-        love.graphics.draw(o.heal and sprites.orb_heal or sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5)
+        love.graphics.draw(o.heal and sprites.orb_heal or sprites.orb_xp, o.x - 8, o.y - 8, 0, 0.5, 0.5)
     end
     for _, d in ipairs(drops) do
-        love.graphics.draw(sprites["drop_" .. (itemTag[d.id] or "armor")], d.x - 4, d.y - 4, 0, 0.5, 0.5)
+        love.graphics.draw(sprites["drop_" .. (itemTag[d.id] or "armor")], d.x - 8, d.y - 8, 0, 0.5, 0.5)
     end
     for _, b in ipairs(bullets) do
         love.graphics.draw(sprites.bullet_p, math.floor(b.x - 1.5), math.floor(b.y - 1.5), 0, 0.5, 0.5)
@@ -2572,7 +2572,7 @@ local function draw_room()
     local ctint = ({ [1] = { 1.0, 0.97, 1.06 }, [2] = { 0.97, 1.02, 1.08 }, [3] = { 1.08, 0.97, 0.95 } })[floor]
     love.graphics.setColor(ctint[1], ctint[2], ctint[3])
     for _, c in ipairs(r.columns) do
-        love.graphics.draw(sprites.column, math.floor(c.x - 8), math.floor(c.y - 8))
+        love.graphics.draw(sprites.column, math.floor(c.x - 16), math.floor(c.y - 16))
     end
     love.graphics.setColor(1, 1, 1)
     for _, p in ipairs(particles) do
