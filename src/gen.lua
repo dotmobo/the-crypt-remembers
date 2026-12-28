@@ -42,7 +42,7 @@ function M.genFloor(floor, seed)
         return r
     end
 
-    local function freeDir(r)
+    local function free_dir(r)
         local dirs = {}
         for _, d in ipairs(M.DIRS) do
             if not byKey[key(r.gx + d.dx, r.gy + d.dy)]
@@ -57,7 +57,7 @@ function M.genFloor(floor, seed)
     local start = add(0, 0, "start")
     local cur, fights = start, { start }
     for _ = 1, math.min(7, 4 + floor) do
-        local dirs = freeDir(cur)
+        local dirs = free_dir(cur)
         assert(#dirs > 0, "no free neighbor while chaining")
         local d = dirs[rng:random(#dirs)]
         cur = add(cur.gx + d.dx, cur.gy + d.dy, "fight")
@@ -71,7 +71,7 @@ function M.genFloor(floor, seed)
     local first = 2 + rng:random(#fights - 2)
     for k = 0, #fights - 2 do
         local i = 2 + (first - 2 + k) % (#fights - 1)
-        local ds = freeDir(fights[i])
+        local ds = free_dir(fights[i])
         if #ds > 0 then anchor, dirs = fights[i], ds break end
     end
     assert(anchor, "no free neighbor for treasure")
@@ -81,7 +81,7 @@ function M.genFloor(floor, seed)
     -- boss : au bout de la chaîne (ou branche de secours sur n'importe quelle salle)
     local placed = false
     for _, r in ipairs({ fights[#fights] }) do
-        local ds = freeDir(r)
+        local ds = free_dir(r)
         if #ds > 0 then
             local dd = ds[rng:random(#ds)]
             add(r.gx + dd.dx, r.gy + dd.dy, "boss")
@@ -90,7 +90,7 @@ function M.genFloor(floor, seed)
     end
     for _, r in ipairs(rooms) do
         if not placed then
-            local ds = freeDir(r)
+            local ds = free_dir(r)
             if #ds > 0 then
                 local dd = ds[rng:random(#ds)]
                 add(r.gx + dd.dx, r.gy + dd.dy, "boss")
