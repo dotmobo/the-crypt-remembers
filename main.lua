@@ -1607,6 +1607,7 @@ local function selftest()
     -- idem pour les déblocages et les kills du joueur : le selftest part d'une méta vierge
     meta.unl = { dash = false, nova = false, shop = false }
     meta.bossKills = 0
+    pad = nil -- xvfb expose un stick virtuel aux axes bruités : sans ça le joueur dérive et les tests de step flaken
     reset() -- load() a déjà fait un reset avec la vraie sauve : on reconstruit le joueur propre
     local function thaw()
         for _ = 1, 8 do
