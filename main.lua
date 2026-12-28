@@ -2650,6 +2650,11 @@ local function debug_scenes()
         reset()
         mode = "play"
     end
+    if check.deep and not check.soak then
+        -- variante perf : la finale (3 boss) dessinée sans bot, pour --frames
+        floor = MAXFLOOR
+        new_floor()
+    end
     if check.uishot then
         reset()
         local uishot = check.uishot
