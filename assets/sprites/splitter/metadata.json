@@ -1,0 +1,36 @@
+{
+  "group_id": "1cb954eb-11d0-42cf-b1b4-a67d47558968",
+  "states": [
+    {
+      "character": {
+        "id": "c93fe132-75e7-4d78-9941-aaeb38be06c1",
+        "name": "Idle",
+        "prompt": "dark hollow wretch inspired by Blasphemous and Dark Souls for an isometric game like The Binding of Isaac, iron shell cracking vertically        MCP      down the middle into two halves, crimson ichor leaking from the seams, two mismatched glowing eyes",
+        "size": {
+          "width": 48,
+          "height": 48
+        },
+        "template_id": "mannequin",
+        "directions": 8,
+        "view": "low top-down",
+        "created_at": "2026-12-28T00:01:50.847194+00:00"
+      },
+      "folder": "Idle",
+      "frames": {
+        "rotations": {
+          "south": "Idle/rotations/south.png",
+          "south-east": "Idle/rotations/south-east.png",
+          "east": "Idle/rotations/east.png",
+          "north-east": "Idle/rotations/north-east.png",
+          "north": "Idle/rotations/north.png",
+          "north-west": "Idle/rotations/north-west.png",
+          "west": "Idle/rotations/west.png",
+          "south-west": "Idle/rotations/south-west.png"
+        },
+        "animations": {}
+      }
+    }
+  ],
+  "export_version": "3.1",
+  "export_date": "2026-12-28T10:26:41.056061"
+}

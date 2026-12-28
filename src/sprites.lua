@@ -14,8 +14,10 @@ function M.load()
         "enemy_tank_walk",
         "enemy_spitter_idle",
         "enemy_spitter_walk",
-        "enemy_charger",
-        "enemy_splitter",
+        "enemy_charger_idle",
+        "enemy_charger_walk",
+        "enemy_splitter_idle",
+        "enemy_splitter_walk",
         "boss",
         "boss2",
         "boss3",
@@ -53,7 +55,7 @@ function M.load()
         sprites.playerWalkQ[i + 1] =
             love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
     end
-    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter" }) do -- étendre la liste à chaque export 8 directions
+    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter" }) do -- étendre la liste à chaque export 8 directions
         sprites[n .. "IdleQ"] = {}
         for i = 0, 7 do
             sprites[n .. "IdleQ"][i + 1] =
@@ -66,7 +68,7 @@ function M.load()
         end
     end
     sprites.q = {}
-    for _, n in ipairs({ "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
+    for _, n in ipairs({ "boss", "boss2", "boss3" }) do
         local img = sprites[n]
         sprites.q[n] = {}
         local fw = img:getWidth() / 5
