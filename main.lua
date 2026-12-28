@@ -1845,9 +1845,11 @@ function love.load(args) -- args: command-line arguments after the game folder
     meta_load()
     -- Fenêtre maximisée plutôt que plein écran : mutter 51 gèle la session sur les
     -- fenêtres plein écran XWayland (gel au lancement et à la fermeture, déc. 2026).
+    -- maximize() est un no-op sous SDL/XWayland (pas d'état MAXIMIZED posé, mesuré) ;
+    -- on demande la taille desktop en windowed + position 0,0 : mutter décidera.
     local dw, dh = love.window.getDesktopDimensions()
     love.window.setMode(dw, dh)
-    love.window.maximize()
+    love.window.setPosition(0, 0)
     canvas = love.graphics.newCanvas(W, H)
     debug_scenes()
 end
@@ -2093,7 +2095,7 @@ end
 local function draw_menu()
     if mode == "title" then
         love.graphics.setColor(0.85, 0.75, 0.95)
-        love.graphics.printf("Prototype Roguelite", 0, 40, W, "center")
+        love.graphics.printf("The Crypt Remembers", 0, 40, W, "center")
         love.graphics.setColor(1, 1, 1)
         love.graphics.draw(sprites.player_idle, sprites.playerQ[3], W / 2 - 24, 88)
         for i = 1, #TITLE_ITEMS do
