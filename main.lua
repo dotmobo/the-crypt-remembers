@@ -2519,7 +2519,7 @@ local function draw_menu()
         love.graphics.setFont(panelFont)
         love.graphics.setColor(hell and 0.75 or 0.6, hell and 0.4 or 0.6, hell and 0.38 or 0.7)
         love.graphics.printf(
-            "SOULS " .. meta.souls .. (meta.best > 0 and ("   BEST " .. meta.best) or ""),
+            "SOULS " .. meta.souls .. (meta.best > 0 and ("   BEST SCORE " .. meta.best) or ""),
             0,
             316,
             W,
