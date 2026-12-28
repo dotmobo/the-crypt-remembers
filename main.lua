@@ -889,10 +889,6 @@ local function kill_enemy(j)
             meta.unl.nova = true
             unlock_ach("unl_nova")
             set_lore("NOVA UNLOCKED FOR GOOD.", 3)
-        elseif meta.bossKills == 3 then
-            meta.unl.shop = true
-            unlock_ach("unl_shop")
-            set_lore("THE UPGRADES SHOP AWAKES.", 3)
         end
         meta_save()
     end -- shake réservé aux moments qui comptent : boss et touché joueur
@@ -904,6 +900,10 @@ local function kill_enemy(j)
         cur.chestBoss = true
         cur.chestId = meta.bossKills == 1 and "dash_core"
             or (meta.bossKills == 2 and "nova_core" or nil)
+        -- le coffre du 3e boss porte l'ouverture de la boutique ; tant qu'elle est
+        -- fermée, tout coffre de boss la représente (pas de verrouillage définitif
+        -- si le joueur meurt avant l'ouverture)
+        cur.chestShop = (meta.bossKills >= 3 and not meta.unl.shop) or nil
         cur.chestPos = { x = e.x, y = e.y }
     end
     if e.typ == "splitter" then
@@ -1532,24 +1532,33 @@ local function step(dt)
         end
     end
 
-    -- treasure chest gives an item
+    -- treasure chest gives an item; the shop chest opens the shop when opened
     local cp = r.chestPos or { x = r.w / 2, y = r.h / 2 }
     if r.chest and dist2(player, cp) < 225 then
         r.chest = false
-        local id = r.chestId or random_item()
-        r.chestId = nil
-        if id then
-            give_item(id)
-        else
-            local pool = {}
-            for _, u in ipairs(UPGRADES) do
-                if u.id ~= "nova" or player.nova then
-                    pool[#pool + 1] = u
-                end
+        if r.chestShop then
+            r.chestShop = nil
+            if not meta.unl.shop then
+                meta.unl.shop = true
+                unlock_ach("unl_shop")
+                set_lore("THE UPGRADES SHOP AWAKES.", 3)
             end
-            local u = pool[love.math.random(#pool)]
-            player.upgrades[#player.upgrades + 1] = u.id
-            recalc_stats()
+        else
+            local id = r.chestId or random_item()
+            r.chestId = nil
+            if id then
+                give_item(id)
+            else
+                local pool = {}
+                for _, u in ipairs(UPGRADES) do
+                    if u.id ~= "nova" or player.nova then
+                        pool[#pool + 1] = u
+                    end
+                end
+                local u = pool[love.math.random(#pool)]
+                player.upgrades[#player.upgrades + 1] = u.id
+                recalc_stats()
+            end
         end
     end
 
@@ -2105,7 +2114,13 @@ local function selftest()
     assert(meta.unl.nova and meta.ach.unl_nova and cur.chestId == "nova_core", "second boss must unlock nova")
     enemies[1] = fake_boss()
     kill_enemy(1)
-    assert(meta.unl.shop and meta.ach.unl_shop, "third boss must open the shop")
+    assert(not meta.unl.shop and cur.chestShop, "third boss chest must carry the shop unlock")
+    player.x, player.y = cur.chestPos.x, cur.chestPos.y
+    player.hp = player.maxhp
+    player.invuln = 1
+    freezeT = 0
+    step(STEP)
+    assert(meta.unl.shop and meta.ach.unl_shop, "opening the third chest must open the shop")
     -- déblocage permanent : le run suivant démarre avec dash
     meta.unl.dash = true
     reset()
