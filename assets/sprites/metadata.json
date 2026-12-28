@@ -1,0 +1,22 @@
+{
+  "group_id": "2adf26e1-d2f3-4b5a-8e38-7c0bcfc0cb12",
+  "objects": [
+    {
+      "id": "764321ce-559b-4e3c-b24d-0e75c2746f82",
+      "name": "base",
+      "prompt": "a chest inspired by blashpemous and dark souls",
+      "size": {
+        "width": 32,
+        "height": 32
+      },
+      "directions": 1,
+      "view": "low top-down",
+      "rotations": {
+        "unknown": "rotations/a_chest_inspired_by_blashpemous_and_dark_souls.png"
+      },
+      "animations": {}
+    }
+  ],
+  "export_version": "1.1",
+  "export_date": "2026-12-28T14:29:57.140642"
+}
