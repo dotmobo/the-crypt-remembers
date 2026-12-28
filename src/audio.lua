@@ -1,7 +1,19 @@
--- src/audio.lua : SFX synthétisés au chargement ; musique = fichiers CC0 de assets/audio/ s'ils existent,
--- sinon synthèse (boucles sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée).
--- Pour changer la musique : remplacer assets/audio/explore.ogg ou boss.ogg (voir assets/audio/CREDITS.md).
+-- src/audio.lua : SFX et musique = fichiers CC0 de assets/audio/ s'ils existent, sinon synthèse
+-- (boucles sans couture : queue croisée sur la tête ; sinus à des périodes divisant la durée).
+-- Pour changer un son : remplacer le fichier du même nom (voir assets/audio/CREDITS.md).
 local M = {}
+
+-- Fichier CC0 prioritaire sur la synthèse ; repli automatique si absent ou illisible.
+local function audio_file(path, mode)
+    local ok, src = pcall(love.audio.newSource, path, mode)
+    if not ok then
+        return nil
+    end
+    if mode == "stream" then
+        src:setLooping(true)
+    end
+    return src
+end
 
 function M.build()
     local function synth(fn, dur)
@@ -17,31 +29,39 @@ function M.build()
         return math.random() * 2 - 1
     end
     local sfx = {}
-    sfx.shoot = synth(function(t, p)
-        return math.sin(2 * math.pi * (700 * t - 200 * t * t)) * (1 - p) ^ 2 * 0.4
-    end, 0.06)
-    sfx.hit = synth(function(_, p)
-        return nz() * (1 - p) ^ 3 * 0.35
-    end, 0.05)
-    sfx.kill = synth(function(t, p)
-        return (math.sin(2 * math.pi * (120 * t - 250 * t * t)) * (1 - p) ^ 2 + nz() * (1 - p) ^ 3 * 0.5) * 0.5
-    end, 0.12)
-    sfx.dash = synth(function(_, p)
-        return nz() * (1 - p) ^ 2 * 0.3
-    end, 0.08)
-    sfx.nova = synth(function(t, p)
-        return (math.sin(2 * math.pi * (200 * t - 240 * t * t)) * (1 - p) ^ 1.5 + nz() * (1 - p) ^ 2 * 0.5) * 0.5
-    end, 0.25)
-    sfx.levelup = synth(function(t, p)
-        local idx = math.min(2, math.floor(p * 3))
-        return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
-    end, 0.36)
-    sfx.hurt = synth(function(t, p)
-        return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4
-    end, 0.12)
-    sfx.heal = synth(function(t, p)
-        return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3
-    end, 0.15)
+    sfx.shoot = audio_file("assets/audio/sfx/shoot.ogg", "static")
+        or synth(function(t, p)
+            return math.sin(2 * math.pi * (700 * t - 200 * t * t)) * (1 - p) ^ 2 * 0.4
+        end, 0.06)
+    sfx.hit = audio_file("assets/audio/sfx/hit.ogg", "static")
+        or synth(function(_, p)
+            return nz() * (1 - p) ^ 3 * 0.35
+        end, 0.05)
+    sfx.kill = audio_file("assets/audio/sfx/kill.ogg", "static")
+        or synth(function(t, p)
+            return (math.sin(2 * math.pi * (120 * t - 250 * t * t)) * (1 - p) ^ 2 + nz() * (1 - p) ^ 3 * 0.5) * 0.5
+        end, 0.12)
+    sfx.dash = audio_file("assets/audio/sfx/dash.ogg", "static")
+        or synth(function(_, p)
+            return nz() * (1 - p) ^ 2 * 0.3
+        end, 0.08)
+    sfx.nova = audio_file("assets/audio/sfx/nova.ogg", "static")
+        or synth(function(t, p)
+            return (math.sin(2 * math.pi * (200 * t - 240 * t * t)) * (1 - p) ^ 1.5 + nz() * (1 - p) ^ 2 * 0.5) * 0.5
+        end, 0.25)
+    sfx.levelup = audio_file("assets/audio/sfx/levelup.ogg", "static")
+        or synth(function(t, p)
+            local idx = math.min(2, math.floor(p * 3))
+            return math.sin(2 * math.pi * ({ 523, 659, 784 })[idx + 1] * t) * math.sin(math.pi * (p * 3 - idx)) * 0.35
+        end, 0.36)
+    sfx.hurt = audio_file("assets/audio/sfx/hurt.ogg", "static")
+        or synth(function(t, p)
+            return (math.sin(2 * math.pi * 90 * t) + 0.5 * math.sin(2 * math.pi * 137 * t)) * (1 - p) ^ 2 * 0.4
+        end, 0.12)
+    sfx.heal = audio_file("assets/audio/sfx/heal.ogg", "static")
+        or synth(function(t, p)
+            return math.sin(2 * math.pi * (400 * t + 250 * t * t)) * (1 - p) ^ 2 * 0.3
+        end, 0.15)
     -- Musique : deux boucles synthétisées : ambiance vent + morceau gothique de boss.
     local function smooth_loop(sd, fadeN)
         local n = sd:getSampleCount()
@@ -66,17 +86,8 @@ function M.build()
         src:setLooping(true)
         return src
     end
-    -- Fichier CC0 prioritaire sur la synthèse ; repli automatique si absent ou illisible.
-    local function music_file(name)
-        local ok, src = pcall(love.audio.newSource, "assets/audio/" .. name .. ".ogg", "stream")
-        if not ok then
-            return nil
-        end
-        src:setLooping(true)
-        return src
-    end
     local music = {}
-    music.explore = music_file("explore")
+    music.explore = audio_file("assets/audio/explore.ogg", "stream")
         or (function()
             local y = 0 -- état du passe-bas un pôle
             return synth_music(function(t)
@@ -93,7 +104,7 @@ function M.build()
         { { 0, 293.66 }, { 1.2, 220 } },
         { { 0, 349.23 }, { 1.2, 293.66 } },
     }
-    music.boss = music_file("boss")
+    music.boss = audio_file("assets/audio/boss.ogg", "stream")
         or synth_music(function(t)
             local bar = math.floor(t / 2.4) % 4
             local bt = t - bar * 2.4
