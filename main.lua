@@ -1362,7 +1362,7 @@ local function selftest()
             and sprites.chest:getHeight() == 32
             and sprites["boss-chest"]:getWidth() == 32
             and sprites["boss-chest"]:getHeight() == 32
-            and sprites.exit:getWidth() == 20,
+            and sprites.exit:getWidth() == 32,
         "sprites G2c chargés"
     )
     -- floor gen: reproducible with the same seed, connected, right special rooms
@@ -2504,7 +2504,7 @@ local function draw_room()
         love.graphics.draw(img, cp.x - 8, cp.y - 8, 0, 0.5, 0.5)
     end
     if r.exit then
-        love.graphics.draw(sprites.exit, r.exit.x - 5, r.exit.y - 5, 0, 0.5, 0.5)
+        love.graphics.draw(sprites.exit, r.exit.x - 8, r.exit.y - 8, 0, 0.5, 0.5)
     end
     for _, o in ipairs(orbs) do
         love.graphics.draw(o.heal and sprites.orb_heal or sprites.orb_xp, o.x - 3, o.y - 3, 0, 0.5, 0.5)
