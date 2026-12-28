@@ -4,6 +4,7 @@ player_idle.png : 8 frames 48x48 (une par direction, ordre east..north-east) ;
 player_walk.png : 64 frames 48x48 (la marche est cuite depuis du 68x68 : marge de 10 px).
 Relancer après toute retouche d'art source."""
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _src = open(os.path.join(HERE, "make_sheets.py")).read().split("for name, split in TARGETS")[0]
@@ -11,7 +12,9 @@ _g = {"__file__": os.path.join(HERE, "make_sheets.py")}
 exec(_src, _g)
 read_png, write_png = _g["read_png"], _g["write_png"]
 
-PL = os.path.join(HERE, "..", "assets", "sprites", "player")
+# usage: make_player_sheets.py [dossier source] [préfixe sortie] — défaut : player
+PL = os.path.join(HERE, "..", "assets", "sprites", sys.argv[1] if len(sys.argv) > 1 else "player")
+OUT = sys.argv[2] if len(sys.argv) > 2 else "player"
 SPR = os.path.join(HERE, "..", "assets", "sprites")
 DIRS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"]
 
@@ -39,9 +42,9 @@ def concat_rows(frames, n):
 
 
 idle_pix = concat_rows([read_png(os.path.join(PL, "Idle", "rotations", d + ".png")) for d in DIRS], 8)
-write_png(os.path.join(SPR, "player_idle.png"), 48 * 8, 48, 4, idle_pix)
+write_png(os.path.join(SPR, OUT + "_idle.png"), 48 * 8, 48, 4, idle_pix)
 
 walk_pix = concat_rows([crop48(*read_png(os.path.join(PL, "Idle", "animations", "Walking", d,
         "frame_%03d.png" % f))) for d in DIRS for f in range(8)], 64)
-write_png(os.path.join(SPR, "player_walk.png"), 48 * 64, 48, 4, walk_pix)
-print("player_idle 384x48 + player_walk 3072x48 cuits")
+write_png(os.path.join(SPR, OUT + "_walk.png"), 48 * 64, 48, 4, walk_pix)
+print(OUT + "_idle 384x48 + " + OUT + "_walk 3072x48 cuits")

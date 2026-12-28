@@ -648,7 +648,18 @@ local function step(dt)
         local e = enemies[i]
         -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
         e.animT = (e.animT or 0) + dt
-        if e.mode == "charge" or e.mode == "telegraph" then e.animF = 4
+        if sprites["enemy_" .. (e.typ or "base") .. "_walk"] then
+            -- ennemi exporté en 8 directions : facing vers le joueur comme le player
+            local en = "enemy_" .. (e.typ or "base")
+            e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
+            if e.mode == "chase" then
+                e.animImg, e.animQ = sprites[en .. "_walk"], sprites[en .. "WalkQ"][e.dir * 8 + math.floor(e.animT / 0.09) % 8 + 1]
+            elseif e.mode == "telegraph" or e.mode == "charge" then
+                e.animImg, e.animQ = sprites[en .. "_walk"], sprites[en .. "WalkQ"][e.dir * 8 + 1]
+            else
+                e.animImg, e.animQ = sprites[en .. "_idle"], sprites[en .. "IdleQ"][e.dir + 1]
+            end
+        elseif e.mode == "charge" or e.mode == "telegraph" then e.animF = 4
         elseif e.mode == "chase" then e.animF = 2 + math.floor(e.animT / 0.15) % 2
         else e.animF = math.floor(e.animT * 2) % 2 end
         local gone = false
@@ -781,8 +792,9 @@ local function selftest()
     local function thaw() for _ = 1, 8 do step(STEP) end end -- consomme un hit-stop eventuel
     assert(sprites.player_idle:getWidth() == 384 and sprites.player_idle:getHeight() == 48
         and sprites.player_walk:getWidth() == 3072, "player sheets 8 dirs idle + marche 8 frames")
-    assert(sprites.enemy_base:getWidth() == 240 and sprites.boss:getWidth() == 320
-        and sprites.boss2:getWidth() == 320 and sprites.boss3:getWidth() == 320, "sheets ennemis 5 frames")
+    assert(sprites.enemy_base_idle:getWidth() == 384 and sprites.enemy_base_walk:getWidth() == 3072
+        and sprites.boss:getWidth() == 320
+        and sprites.boss2:getWidth() == 320 and sprites.boss3:getWidth() == 320, "sheets ennemis 8 dirs + boss 5 frames")
     assert(sprites.wall2:getWidth() == 16 and sprites.wall3:getWidth() == 16
         and sprites.floor_a2:getWidth() == 16 and sprites.floor_a3:getWidth() == 16, "tuiles biomes 16x16")
     assert(sprites.orb_xp:getWidth() == 12 and sprites.orb_heal:getWidth() == 12 and sprites.chest:getWidth() == 24 and sprites.exit:getWidth() == 20, "sprites G2c chargés")
@@ -1105,6 +1117,8 @@ function love.load(args)  -- args: command-line arguments after the game folder
             check.selftest = true
         elseif a == "--bossshot" then
             check.bossshot = tonumber(args[i + 1]) or true
+        elseif a == "--foeshot" then
+            check.foeshot = true
         elseif a == "--invshot" then
             check.invshot = true
         elseif a == "--uishot" then
@@ -1114,7 +1128,7 @@ function love.load(args)  -- args: command-line arguments after the game folder
     assert(not check.shot or check.frames, "--shot needs --frames")
     love.graphics.setDefaultFilter("nearest", "nearest")
     sprites = {}
-    for _, n in ipairs({ "player_idle", "player_walk", "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
+    for _, n in ipairs({ "player_idle", "player_walk", "enemy_base_idle", "enemy_base_walk", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3", "floor_a", "floor_b", "floor_c", "wall",
     "floor_a2", "floor_b2", "floor_c2", "wall2", "floor_a3", "floor_b3", "floor_c3", "wall3", "orb_xp", "orb_heal", "drop_fire", "drop_spectral", "drop_armor", "bullet_p", "bullet_e", "chest", "exit" }) do
         sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
     end
@@ -1126,8 +1140,18 @@ function love.load(args)  -- args: command-line arguments after the game folder
     for i = 0, 63 do
         sprites.playerWalkQ[i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites.player_walk:getWidth(), sprites.player_walk:getHeight())
     end
+    for _, n in ipairs({ "enemy_base" }) do  -- étendre la liste à chaque export 8 directions
+        sprites[n .. "IdleQ"] = {}
+        for i = 0, 7 do
+            sprites[n .. "IdleQ"][i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_idle"]:getWidth(), 48)
+        end
+        sprites[n .. "WalkQ"] = {}
+        for i = 0, 63 do
+            sprites[n .. "WalkQ"][i + 1] = love.graphics.newQuad(i * 48, 0, 48, 48, sprites[n .. "_walk"]:getWidth(), 48)
+        end
+    end
     sprites.q = {}
-    for _, n in ipairs({ "enemy_base", "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
+    for _, n in ipairs({ "enemy_runner", "enemy_tank", "enemy_spitter", "enemy_charger", "enemy_splitter", "boss", "boss2", "boss3" }) do
         local img = sprites[n]
         sprites.q[n] = {}
         local fw = img:getWidth() / 5
@@ -1251,6 +1275,12 @@ function love.load(args)  -- args: command-line arguments after the game folder
                 ebullets[1] = { x = r.w / 2 + 30, y = r.h / 2 - 30, vx = 0, vy = 0, life = 1 }
                 ebullets[2] = { x = r.w / 2 + 45, y = r.h / 2 - 5, vx = 0, vy = 0, life = 1 }
             end
+        end
+    end
+    if check.foeshot then
+        for i = 1, 3 do
+            local ang = i * 2.1
+            enemies[#enemies + 1] = mkEnemy(player.x + math.cos(ang) * 46, player.y + math.sin(ang) * 30, "base")
         end
     end
     if check.invshot then
@@ -1552,7 +1582,7 @@ local function drawRoom()
     for _, b in ipairs(ebullets) do love.graphics.draw(sprites.bullet_e, math.floor(b.x - 3), math.floor(b.y - 3), 0, 0.5, 0.5) end
     for _, e in ipairs(enemies) do
         local qn = e.boss and (e.boss2 and "boss2" or (e.boss3 and "boss3" or "boss")) or ("enemy_" .. (e.typ or "base"))
-        local img = sprites[qn]
+        local img = e.animImg or sprites[qn]
         if e.mode == "telegraph" and math.floor(e.t * 12) % 2 == 0 then
             love.graphics.setColor(2.5, 2.5, 2.5)
         elseif e.mode == "charge" then
@@ -1562,7 +1592,7 @@ local function drawRoom()
         end
         local fw = e.boss and 32 or 24
         local s = fw / img:getHeight()
-        love.graphics.draw(img, sprites.q[qn][(e.animF or 0) + 1], math.floor(e.x - fw / 2), math.floor(e.y - fw / 2), 0, s, s)
+        love.graphics.draw(img, e.animQ or sprites.q[qn][(e.animF or 0) + 1], math.floor(e.x - fw / 2), math.floor(e.y - fw / 2), 0, s, s)
     end
     if player.dashT > 0 then love.graphics.setColor(1.8, 1.8, 1.8) else love.graphics.setColor(1, 1, 1) end
     local ps = 24 / sprites.player_idle:getHeight()
