@@ -147,6 +147,16 @@ local META_UPG = {
             p.burnMult = p.burnMult * 1.5
         end,
     },
+    {
+        id = "greed",
+        name = "GREED",
+        max = 3,
+        base = 80,
+        desc = "+15% SOULS / RANK",
+        apply = function(p, r)
+            p.soulMult = 1 + 0.15 * r
+        end,
+    },
 }
 local function meta_upg_str()
     local t = {}
@@ -364,7 +374,7 @@ local function recalc_stats()
     player.fireRate = BASE.fireRate
     player.dashCdMax = BASE.dashCdMax
     player.novaCdMax = BASE.novaCdMax
-    player.burnMult, player.dashIgnite, player.armorMult = 1, false, 1
+    player.burnMult, player.dashIgnite, player.armorMult, player.soulMult = 1, false, 1, 1
     player.novaBurn, player.thorns, player.wraith, player.kiln = false, false, false, false
     for _, u in ipairs(META_UPG) do
         for r = 1, meta.upg[u.id] or 0 do
@@ -512,7 +522,8 @@ local function apply_display_mode()
     end
 end
 local function run_souls()
-    return runKills + (floor - 1) * 10 + (victory and 25 or 0)
+    local base = runKills + (floor - 1) * 10 + (victory and 25 or 0)
+    return math.floor(base * (player.soulMult or 1))
 end
 
 -- déclarés avant reset() : sinon reset() écrirait des globales au lieu des états de jeu
@@ -1293,6 +1304,9 @@ end
 
 -- automated check of the critical mechanics (GDD 16.5), run with --selftest
 local function selftest()
+    for k in pairs(meta.upg) do
+        meta.upg[k] = 0 -- les rangs meta du joueur ne doivent pas polluer les asserts absolus
+    end
     local function thaw()
         for _ = 1, 8 do
             step(STEP)
@@ -1861,6 +1875,17 @@ local function selftest()
     assert(player.dashIgnite and math.abs(player.burnMult - b0 * 1.5) < 1e-9, "ignition rank 1")
     meta.upg.ign = 0
     recalc_stats()
+    -- GREED : le multiplicateur s'applique dans run_souls, donc HUD et banque cohérents
+    local k0, g0 = runKills, run_souls()
+    runKills = k0 + 20
+    assert(run_souls() == g0 + 20, "run souls base mismatch")
+    meta.upg.greed = 1
+    recalc_stats()
+    assert(math.abs(player.soulMult - 1.15) < 1e-9, "greed rank 1")
+    assert(run_souls() == math.floor((g0 + 20) * 1.15), "greed does not multiply run souls")
+    runKills = k0
+    meta.upg.greed = 0
+    recalc_stats()
     -- synergies hybride et finale : kiln propage le burn a la mort, crypt_remembers en bonus de stats
     -- items choisis sans mods dmg/maxhp pour que le delta soit exact
     local fid, aid, sid = "blaze_totem", "bone_idol", "wraith_silk"
@@ -2277,8 +2302,6 @@ local function draw_menu()
         love.graphics.setColor(0.95, 0.85, 0.55)
         love.graphics.printf("FULLSCREEN: " .. (meta.fullscreen and "ON" or "OFF"), 0, 168, W, "center")
         love.graphics.setFont(panelFont)
-        love.graphics.setColor(0.6, 0.6, 0.7)
-        love.graphics.printf("FULLSCREEN MAY FREEZE THE SESSION (MUTTER 51 BUG)", 0, 216, W, "center")
         love.graphics.setColor(0.4, 0.4, 0.46)
         love.graphics.printf("A/D: TOGGLE   ESC: BACK", 0, 336, W, "center")
         love.graphics.setFont(fontMain)
