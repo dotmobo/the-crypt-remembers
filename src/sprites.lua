@@ -51,7 +51,7 @@ function M.load()
         "exit",
         "column",
     }) do
-        sprites[n] = love.graphics.newImage("assets/sprites/" .. n .. ".png")
+        sprites[n] = love.graphics.newImage("assets/sprites/sheets/" .. n .. ".png")
     end
     sprites.playerQ = {}
     for i = 0, 7 do

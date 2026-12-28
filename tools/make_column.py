@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genere assets/sprites/column.png (16x16 RGBA) : colonne vue de dessus.
+"""Genere assets/sprites/sheets/column.png (16x16 RGBA) : colonne vue de dessus.
 Base carree + fut circulaire, lumiere haut-gauche (rampe 5 tons), ombre portee
 bas-droite en alpha. Sortie PAM (RGBA) convertie en PNG par ImageMagick."""
 import subprocess
@@ -46,5 +46,5 @@ with open(OUT, "wb") as f:
     f.write(b"P7\nWIDTH 16\nHEIGHT 16\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n")
     for row in px:
         f.write(bytes(v for p in row for v in p))
-subprocess.run(["convert", OUT, "assets/sprites/column.png"], check=True)
-print("ok assets/sprites/column.png")
+subprocess.run(["convert", OUT, "assets/sprites/sheets/column.png"], check=True)
+print("ok assets/sprites/sheets/column.png")

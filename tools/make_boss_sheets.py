@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cuit les sheets 8 directions d'un boss depuis l'export assets/sprites/<dir>/.
+"""Cuit les sheets 8 directions d'un boss depuis l'export assets/sprites/exports/<dir>/.
 <prefix>_idle.png : 8 rotations (1 frame par direction) ; <prefix>_walk.png : 64 frames
 (8 directions x 8 frames), frames de marche recadrées au centre à la taille des rotations
 (marge de 10 px dans l'export). Relancer après toute retouche d'art source."""
@@ -13,9 +13,9 @@ exec(_src, _g)
 read_png, write_png = _g["read_png"], _g["write_png"]
 
 # usage: make_boss_sheets.py [dossier source] [préfixe sortie]
-PL = os.path.join(HERE, "..", "assets", "sprites", sys.argv[1] if len(sys.argv) > 1 else "boss-acolyte")
+PL = os.path.join(HERE, "..", "assets", "sprites", "exports", sys.argv[1] if len(sys.argv) > 1 else "boss-acolyte")
 OUT = sys.argv[2] if len(sys.argv) > 2 else "boss3"
-SPR = os.path.join(HERE, "..", "assets", "sprites")
+SPR = os.path.join(HERE, "..", "assets", "sprites", "sheets")
 DIRS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"]
 
 rots = [read_png(os.path.join(PL, "Idle", "rotations", d + ".png")) for d in DIRS]

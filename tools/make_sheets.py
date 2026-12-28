@@ -4,7 +4,7 @@
 script après toute retouche d'art source (Aseprite)."""
 import struct, zlib, os
 
-SPR = os.path.join(os.path.dirname(__file__), "..", "assets", "sprites")
+SPR = os.path.join(os.path.dirname(__file__), "..", "assets", "sprites", "sheets")
 # nom, ligne de séparation haut/bas (bandes de déformation)
 # plus aucun sheet 5 frames : ennemis et 3 boss sont en exports 8 directions
 # cuits par make_player_sheets.py / make_boss_sheets.py ; ce fichier ne sert plus

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cuit les sheets du joueur depuis l'export 8-directions de assets/sprites/player/.
+"""Cuit les sheets du joueur depuis l'export 8-directions de assets/sprites/exports/player/.
 player_idle.png : 8 frames 48x48 (une par direction, ordre east..north-east) ;
 player_walk.png : 64 frames 48x48 (la marche est cuite depuis du 68x68 : marge de 10 px).
 Relancer après toute retouche d'art source."""
@@ -13,9 +13,9 @@ exec(_src, _g)
 read_png, write_png = _g["read_png"], _g["write_png"]
 
 # usage: make_player_sheets.py [dossier source] [préfixe sortie] — défaut : player
-PL = os.path.join(HERE, "..", "assets", "sprites", sys.argv[1] if len(sys.argv) > 1 else "player")
+PL = os.path.join(HERE, "..", "assets", "sprites", "exports", sys.argv[1] if len(sys.argv) > 1 else "player")
 OUT = sys.argv[2] if len(sys.argv) > 2 else "player"
-SPR = os.path.join(HERE, "..", "assets", "sprites")
+SPR = os.path.join(HERE, "..", "assets", "sprites", "sheets")
 DIRS = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"]
 
 
