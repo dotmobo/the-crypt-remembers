@@ -2488,7 +2488,7 @@ local function parse_args(args)
         elseif a == "--soak" then
             check.soak = tonumber(args[i + 1]) or 100000
         elseif a == "--deep" then
-            check.deep = true
+            check.deep = tonumber(args[i + 1]) or true
         end
     end
     assert(not check.shot or check.frames, "--shot needs --frames")
@@ -2651,8 +2651,8 @@ local function debug_scenes()
         mode = "play"
     end
     if check.deep and not check.soak then
-        -- variante perf : la finale (3 boss) dessinée sans bot, pour --frames
-        floor = MAXFLOOR
+        -- variante perf/capture : étage demandé (défaut la finale) dessinée sans bot
+        floor = type(check.deep) == "number" and check.deep or MAXFLOOR
         new_floor()
     end
     if check.uishot then
