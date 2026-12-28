@@ -1128,6 +1128,8 @@ local function selftest()
             and sprites.enemy_runner_idle:getWidth() == 384
             and sprites.enemy_tank_idle:getWidth() == 384
             and sprites.enemy_tank_walk:getWidth() == 3072
+            and sprites.enemy_spitter_idle:getWidth() == 384
+            and sprites.enemy_spitter_walk:getWidth() == 3072
             and sprites.enemy_runner_walk:getWidth() == 3072
             and sprites.boss:getWidth() == 320
             and sprites.boss2:getWidth() == 320
