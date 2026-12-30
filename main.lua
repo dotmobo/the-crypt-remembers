@@ -1379,17 +1379,17 @@ end
 local function step_enemies(dt, r)
     for i = #enemies, 1, -1 do
         local e = enemies[i]
-        -- animation : lean en charge/télégraphe, cycle de marche en poursuite, respiration au repos
+        -- animation : lean figé en télégraphe, cycle de marche en poursuite et en charge, respiration au repos
         e.animT = (e.animT or 0) + dt
         local en = e.boss3 and "boss3"
             or (e.boss2 and "boss2" or (e.boss and "boss" or ("enemy_" .. (e.typ or "base"))))
         -- tous les ennemis et les 3 boss sont exportés en 8 directions : facing vers le joueur comme le player
         if sprites[en .. "_walk"] then
             e.dir = ((math.floor(math.atan2(player.y - e.y, player.x - e.x) / (math.pi / 4) + 0.5) % 8) + 8) % 8
-            if e.mode == "chase" then
+            if e.mode == "chase" or e.mode == "charge" then
                 e.animImg, e.animQ =
                     sprites[en .. "_walk"], sprites[en .. "WalkQ"][e.dir * 8 + math.floor(e.animT / 0.09) % 8 + 1]
-            elseif e.mode == "telegraph" or e.mode == "charge" then
+            elseif e.mode == "telegraph" then
                 e.animImg, e.animQ = sprites[en .. "_walk"], sprites[en .. "WalkQ"][e.dir * 8 + 1]
             else
                 e.animImg, e.animQ = sprites[en .. "_idle"], sprites[en .. "IdleQ"][e.dir + 1]
@@ -2136,6 +2136,17 @@ local function selftest()
     enemies[1].hp = 999
     step(STEP)
     assert(enemies[1].mode == "chase" and enemies[1].animImg == sprites.enemy_base_walk, "base enemy not walking")
+    -- charge : le cycle de marche doit avancer (avant : frame figée, signalé par l'utilisateur)
+    enemies[1] = mk_enemy(player.x + 60, player.y, "charger")
+    enemies[1].hp = 999
+    enemies[1].mode, enemies[1].t, enemies[1].vx, enemies[1].vy = "charge", 1, 0, 0
+    enemies[1].animT = 0.095
+    step(STEP)
+    assert(
+        enemies[1].mode == "charge"
+            and enemies[1].animQ == sprites.enemy_chargerWalkQ[enemies[1].dir * 8 + 2],
+        "charge should play the walk cycle, not the frozen lean frame"
+    )
     for i = #enemies, 1, -1 do
         enemies[i] = nil
     end
