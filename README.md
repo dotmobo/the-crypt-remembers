@@ -39,7 +39,7 @@ choix de level-up en 1-3 ou gauche/droite. Manette entièrement prise en charge.
 
 ## État et assets
 
-En développement, non publié. Code sous licence MIT (voir `LICENSE`). Les assets ont leurs
-propres conditions :
+Publié sur itch.io (build web jouable dans le navigateur). Code sous licence MIT (voir
+`LICENSE`). Les assets ont leurs propres conditions :
 crédits dans `assets/audio/CREDITS.md`, police sous SIL OFL
 (`assets/fonts/OFL-PressStart2P.txt`).
