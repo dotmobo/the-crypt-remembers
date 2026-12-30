@@ -12,7 +12,12 @@ objets/ennemis) ne portent que le réellement réutilisable. Pas d'ECS, pas de p
 - Lancer : `love .` (LÖVE 11.5 requis)
 - Tests : `love . --selftest` (asserts mécaniques critiques). Captures scriptées :
   `--frames N --shot f.png`, scènes `--uishot/--lvlshot/--bossshot`… liste dans
-  `docs/ARCHITECTURE.md` ; `--soak [N]` (bot), `--deep` (étage 4).
+  `docs/ARCHITECTURE.md` ; `--soak [N]` (bot), `--deep` (étage 4). Attention :
+  `--shot` passe par `captureScreenshot` → chemin résolu **relatif au dossier de save
+  LÖVE** (les chemins absolus échouent en « not found ») ; capturer dans un sous-dossier
+  créé d'abord sous `~/.local/share/love/game1-proto/` puis déplacer. Un joueur inactif
+  ne génère pas de horde (arme auto + spawns lents) : les scènes riches en action sont
+  `--bossshot` / `--bossshot 4`.
 - Lint / format : `luacheck .` (std lua51c, `.luacheckrc`) ; `stylua .` (`.stylua.toml` :
   120 col, 4 espaces, doubles quotes).
 - Build web : `tools/make_web.sh [dossier]` (défaut `/tmp/opencode/web-build`, produit un
