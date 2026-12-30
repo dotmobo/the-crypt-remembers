@@ -15,13 +15,13 @@ LÖVE 11.5 requis. Depuis la racine du dépôt :
 love .
 ```
 
-La sauve (`meta.json` + backup `meta.json.bak`) s'écrit dans le dossier de sauvegarde
+La sauvegarde (`meta.json` + backup `meta.json.bak`) s'écrit dans le dossier de sauvegarde
 LÖVE de l'identité `game1-proto` (voir `conf.lua`).
 
 ## Contrôles
 
 Listés en jeu (HOW TO PLAY) : déplacement WASD / ZQSD / flèches, dash ESPACE, nova E,
-choix de level-up en 1-3 ou gauche/droite. Manette entièrement supportée.
+choix de level-up en 1-3 ou gauche/droite. Manette entièrement prise en charge.
 
 ## Tests et captures
 
@@ -32,14 +32,14 @@ choix de level-up en 1-3 ou gauche/droite. Manette entièrement supportée.
 
 ## Structure
 
-`main.lua` (boucle, état, draw, sauve, hooks de debug), `src/` (gen, sprites, audio),
-`data/` (items, ennemis), `tools/` (bake des sheets en Python stdlib seul, et
+`main.lua` (boucle, état, draw, sauvegarde, hooks de debug), `src/` (gen, sprites, audio),
+`data/` (items, ennemis), `tools/` (bake des sheets en Python sans dépendance externe, et
 `stress_gen.lua`), `docs/` (ARCHITECTURE, DECISIONS, STORY) et `GAME_DESIGN.md`
 (vision initiale).
 
 ## État et assets
 
-En développement, non publié. Code sous licence MIT (voir `LICENSE`). Assets sous
-leurs propres termes :
+En développement, non publié. Code sous licence MIT (voir `LICENSE`). Les assets ont leurs
+propres conditions :
 crédits dans `assets/audio/CREDITS.md`, police sous SIL OFL
 (`assets/fonts/OFL-PressStart2P.txt`).
