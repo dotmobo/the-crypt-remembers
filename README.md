@@ -1,5 +1,7 @@
 # The Crypt Remembers
 
+![The Crypt Remembers](cover.png)
+
 Roguelite bullet-heaven dark fantasy, en LÖVE 11.5. On descend quatre étages d'une
 cathédrale-crypte : salles, trois boss, et au quatrième étage les trois à la fois.
 Chaque mort nourrit la méta : âmes, améliorations permanentes, déblocages accordés
