@@ -20,7 +20,12 @@ python3 - "$LOVE" <<'EOF'
 import os, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED)
 for root in ('main.lua', 'conf.lua', 'src', 'data', 'assets'):
-    if os.path.isfile(root):
+    if root == 'conf.lua':
+        # love.js embarque LÖVE 11.4 : déclarer 11.5 ne fait qu'émettre un
+        # warning de compatibilité dans la console ; le jeu tourne sur 11.4.
+        conf = open(root).read().replace('t.version = "11.5"', 't.version = "11.4"')
+        z.writestr(root, conf)
+    elif os.path.isfile(root):
         z.write(root)
     else:
         for d, _, fs in os.walk(root):
