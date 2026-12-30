@@ -359,7 +359,10 @@ local function enter_room(r)
             end
             for k = 1, r.count do
                 local typ = "base"
-                if k % 4 == 0 then
+                -- splitter en premier : k%8==0 implique k%4==0, sinon la branche runner avalerait toujours
+                if k % 8 == 0 and floor >= 3 then
+                    typ = "splitter"
+                elseif k % 4 == 0 then
                     typ = "runner"
                 elseif k % 5 == 0 then
                     typ = "tank"
@@ -367,8 +370,6 @@ local function enter_room(r)
                     typ = "spitter"
                 elseif k % 7 == 0 and floor >= 2 then
                     typ = "charger"
-                elseif k % 8 == 0 and floor >= 3 then
-                    typ = "splitter"
                 end
                 local x, y = 12, 12
                 for _ = 1, 10 do -- not on the entry point, not at room centre
